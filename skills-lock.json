@@ -1,0 +1,446 @@
+{
+  "skills": {
+    "async-rust": {
+      "commit": "3401e9684565e101c8da6c196f66c01160f77c9a",
+      "computedHash": "aeb9b0680510f5257d15edad783fb47678a6058cb3979bca55cc53d58259eb99",
+      "skillPath": "skills/rust/async-rust/SKILL.md",
+      "source": "rewrite-rs/skills",
+      "sourceType": "github"
+    },
+    "design-taste-frontend": {
+      "commit": "bada7b70eb0c0f0d59ebfeac5c3022d54646b0eb",
+      "computedHash": "885144af31d84c86a175239f5afed5a1873440fb5238efd2c8ea100b48f9d445",
+      "skillPath": "skills/taste-skill/SKILL.md",
+      "source": "Leonxlnx/taste-skill",
+      "sourceType": "github"
+    },
+    "feature-arch": {
+      "commit": "d21b8fc0588601020c15e618446be9ac0ac5fc45",
+      "computedHash": "6ed5c4b692b628d9d11298b5dabc69b6d957a2e702d1dac7b3cec7f608241f66",
+      "skillPath": "skills/feature-arch/SKILL.md",
+      "source": "PyModel/react-frontend-skills",
+      "sourceType": "github"
+    },
+    "idiomatic-rust": {
+      "commit": "3401e9684565e101c8da6c196f66c01160f77c9a",
+      "computedHash": "925bfaf3dc94ffca725da3d6b3a2caff5445d73cee58a24903d8014c739e1ad1",
+      "skillPath": "skills/rust/idiomatic-rust/SKILL.md",
+      "source": "rewrite-rs/skills",
+      "sourceType": "github"
+    },
+    "msw": {
+      "commit": "d21b8fc0588601020c15e618446be9ac0ac5fc45",
+      "computedHash": "0518a86266225fdb42f02783b457db64c10fcad335eb54ca14c80c1bbfe63336",
+      "skillPath": "skills/msw/SKILL.md",
+      "source": "PyModel/react-frontend-skills",
+      "sourceType": "github"
+    },
+    "nextjs": {
+      "commit": "d21b8fc0588601020c15e618446be9ac0ac5fc45",
+      "computedHash": "ff4562c2efda9d15327e6410ba040acd434717d4f7aaafb504eb1a7ae0bfdcc0",
+      "skillPath": "skills/nextjs/SKILL.md",
+      "source": "PyModel/react-frontend-skills",
+      "sourceType": "github"
+    },
+    "nuqs": {
+      "commit": "d21b8fc0588601020c15e618446be9ac0ac5fc45",
+      "computedHash": "68be9de19ca64826321b08d1e6c254d4a8d5cc5c09273787614bdec0bebde74b",
+      "skillPath": "skills/nuqs/SKILL.md",
+      "source": "PyModel/react-frontend-skills",
+      "sourceType": "github"
+    },
+    "ownership-not-clone": {
+      "commit": "3401e9684565e101c8da6c196f66c01160f77c9a",
+      "computedHash": "046a60b264f1f334cec40c99965800993a1e39aae5bb687ea4127142d78a02ec",
+      "skillPath": "skills/rust/ownership-not-clone/SKILL.md",
+      "source": "rewrite-rs/skills",
+      "sourceType": "github"
+    },
+    "playwright": {
+      "commit": "d21b8fc0588601020c15e618446be9ac0ac5fc45",
+      "computedHash": "64ff0ab878e387eeeb87ab10a22fb4a77644a1c20f07b700a38183dadb61b056",
+      "skillPath": "skills/playwright/SKILL.md",
+      "source": "PyModel/react-frontend-skills",
+      "sourceType": "github"
+    },
+    "port-from-c": {
+      "commit": "3401e9684565e101c8da6c196f66c01160f77c9a",
+      "computedHash": "ee9fa92ffb8224263b91ddf74dca70b0eaeca548cbea44b0b2ab823655b8960f",
+      "skillPath": "skills/porting/port-from-c/SKILL.md",
+      "source": "rewrite-rs/skills",
+      "sourceType": "github"
+    },
+    "port-from-cpp": {
+      "commit": "3401e9684565e101c8da6c196f66c01160f77c9a",
+      "computedHash": "9f8481be1b96aa16eda92f383b357da282cd5cfd5af04b0b05cce996ae790059",
+      "skillPath": "skills/porting/port-from-cpp/SKILL.md",
+      "source": "rewrite-rs/skills",
+      "sourceType": "github"
+    },
+    "port-from-go": {
+      "commit": "3401e9684565e101c8da6c196f66c01160f77c9a",
+      "computedHash": "883dc293c2d73f0599c3005ab9601e90db8708f0b73d7c774ec5460bf44e1ccd",
+      "skillPath": "skills/porting/port-from-go/SKILL.md",
+      "source": "rewrite-rs/skills",
+      "sourceType": "github"
+    },
+    "port-from-java": {
+      "commit": "3401e9684565e101c8da6c196f66c01160f77c9a",
+      "computedHash": "e812d10d114ed2c4a863acdfce24493eb812a95ddfb450a0e6ade9101836c79a",
+      "skillPath": "skills/porting/port-from-java/SKILL.md",
+      "source": "rewrite-rs/skills",
+      "sourceType": "github"
+    },
+    "port-from-python": {
+      "commit": "3401e9684565e101c8da6c196f66c01160f77c9a",
+      "computedHash": "3f4c5bc5c0569b19e2ee97b9e8b1cd534bc23a752a781f20965fc50957e00246",
+      "skillPath": "skills/porting/port-from-python/SKILL.md",
+      "source": "rewrite-rs/skills",
+      "sourceType": "github"
+    },
+    "port-from-typescript": {
+      "commit": "3401e9684565e101c8da6c196f66c01160f77c9a",
+      "computedHash": "f3d9a0dfb42c5f35655992a3f55833cdb7e3fe472f66b7e56b6cb16c5ac66f2a",
+      "skillPath": "skills/porting/port-from-typescript/SKILL.md",
+      "source": "rewrite-rs/skills",
+      "sourceType": "github"
+    },
+    "port-to-rust": {
+      "commit": "3401e9684565e101c8da6c196f66c01160f77c9a",
+      "computedHash": "e73219a912b07a42b506c4cc82755f856aaabfae88b3df196fce195d673339d6",
+      "skillPath": "skills/porting/port-to-rust/SKILL.md",
+      "source": "rewrite-rs/skills",
+      "sourceType": "github"
+    },
+    "react": {
+      "commit": "d21b8fc0588601020c15e618446be9ac0ac5fc45",
+      "computedHash": "d18cff46b8581c0f261ec0255a39ef21457b88c7a4fdcf8222018b2d9917ad1b",
+      "skillPath": "skills/react/SKILL.md",
+      "source": "PyModel/react-frontend-skills",
+      "sourceType": "github"
+    },
+    "react-hook-form": {
+      "commit": "d21b8fc0588601020c15e618446be9ac0ac5fc45",
+      "computedHash": "356e383b4b10a21e0011bc567648b907440d3be11590122ecf0db64b5a49fea1",
+      "skillPath": "skills/react-hook-form/SKILL.md",
+      "source": "PyModel/react-frontend-skills",
+      "sourceType": "github"
+    },
+    "rust-api-design": {
+      "commit": "3401e9684565e101c8da6c196f66c01160f77c9a",
+      "computedHash": "aa2382ef2daa6b2a3928ee49943ae25dcdb37454b06a2d9126f1d14a684772d1",
+      "skillPath": "skills/rust/rust-api-design/SKILL.md",
+      "source": "rewrite-rs/skills",
+      "sourceType": "github"
+    },
+    "rust-code-review": {
+      "commit": "3401e9684565e101c8da6c196f66c01160f77c9a",
+      "computedHash": "68c1a7e20f8f65b536d163163654703a2e4753b2fe0d2f6005ccf344ad2b7a77",
+      "skillPath": "skills/workflow/rust-code-review/SKILL.md",
+      "source": "rewrite-rs/skills",
+      "sourceType": "github"
+    },
+    "rust-concurrency": {
+      "commit": "3401e9684565e101c8da6c196f66c01160f77c9a",
+      "computedHash": "d8f5dc30438ea6873a64c09943a9c09fece2bdd14d0790242d4fc909d95508f1",
+      "skillPath": "skills/rust/rust-concurrency/SKILL.md",
+      "source": "rewrite-rs/skills",
+      "sourceType": "github"
+    },
+    "rust-docs": {
+      "commit": "3401e9684565e101c8da6c196f66c01160f77c9a",
+      "computedHash": "af2bf83d44e4803ef09b1229ff7c82a6ac8932f8d2152adba6b34a87845b386c",
+      "skillPath": "skills/rust/rust-docs/SKILL.md",
+      "source": "rewrite-rs/skills",
+      "sourceType": "github"
+    },
+    "rust-errors": {
+      "commit": "3401e9684565e101c8da6c196f66c01160f77c9a",
+      "computedHash": "9786ef5224ffba5c7c843d30ee2b46a34fb9a677f1f01d5ff87eaa0d9f49ebee",
+      "skillPath": "skills/rust/rust-errors/SKILL.md",
+      "source": "rewrite-rs/skills",
+      "sourceType": "github"
+    },
+    "rust-ffi": {
+      "commit": "3401e9684565e101c8da6c196f66c01160f77c9a",
+      "computedHash": "8db30cf125fac0cc96702ee6e6d5a9b2047e27ba31c0d2bb9ac06abe20f54585",
+      "skillPath": "skills/misc/rust-ffi/SKILL.md",
+      "source": "rewrite-rs/skills",
+      "sourceType": "github"
+    },
+    "rust-macros": {
+      "commit": "3401e9684565e101c8da6c196f66c01160f77c9a",
+      "computedHash": "e8ee0a0211f6981fb9de0330fe15f7eedb9d2659cbeed67ea7b2f4d23f61c278",
+      "skillPath": "skills/misc/rust-macros/SKILL.md",
+      "source": "rewrite-rs/skills",
+      "sourceType": "github"
+    },
+    "rust-observability": {
+      "commit": "3401e9684565e101c8da6c196f66c01160f77c9a",
+      "computedHash": "d16945bef128887611f2e5defa1eb5b8f7dd92dced23f7bdd1fd5d160e92ef81",
+      "skillPath": "skills/rust/rust-observability/SKILL.md",
+      "source": "rewrite-rs/skills",
+      "sourceType": "github"
+    },
+    "rust-performance": {
+      "commit": "3401e9684565e101c8da6c196f66c01160f77c9a",
+      "computedHash": "e24405e460858396a650891f076251b881ba08c9e67983fc2be1c42a7d4f54c6",
+      "skillPath": "skills/rust/rust-performance/SKILL.md",
+      "source": "rewrite-rs/skills",
+      "sourceType": "github"
+    },
+    "rust-serde": {
+      "commit": "3401e9684565e101c8da6c196f66c01160f77c9a",
+      "computedHash": "9a164bb3120a9534c0a2c369671198df8315e92b62c79bdbdaa9a3d8573d2557",
+      "skillPath": "skills/misc/rust-serde/SKILL.md",
+      "source": "rewrite-rs/skills",
+      "sourceType": "github"
+    },
+    "rust-skills-map": {
+      "commit": "3401e9684565e101c8da6c196f66c01160f77c9a",
+      "computedHash": "8734963fbabbc5870db241c44fa76c79a64ab706fd28001e0c195572b4d9c50d",
+      "skillPath": "skills/workflow/rust-skills-map/SKILL.md",
+      "source": "rewrite-rs/skills",
+      "sourceType": "github"
+    },
+    "rust-supply-chain": {
+      "commit": "3401e9684565e101c8da6c196f66c01160f77c9a",
+      "computedHash": "abf2eb302ac0f6e1c391d67c149ac901fd8c01791b7cf7fa66bcb650b03baf50",
+      "skillPath": "skills/misc/rust-supply-chain/SKILL.md",
+      "source": "rewrite-rs/skills",
+      "sourceType": "github"
+    },
+    "rust-testing": {
+      "commit": "3401e9684565e101c8da6c196f66c01160f77c9a",
+      "computedHash": "d8df559e0897d974edf63ac9868d843df5a282d999a271f62edb8068d8fffb0e",
+      "skillPath": "skills/workflow/rust-testing/SKILL.md",
+      "source": "rewrite-rs/skills",
+      "sourceType": "github"
+    },
+    "setup-rust-ci": {
+      "commit": "3401e9684565e101c8da6c196f66c01160f77c9a",
+      "computedHash": "5a962b4790291d9614dc2a30ab47dde502069d0610d024a4fed76c40087c79e0",
+      "skillPath": "skills/misc/setup-rust-ci/SKILL.md",
+      "source": "rewrite-rs/skills",
+      "sourceType": "github"
+    },
+    "setup-rust-pre-commit": {
+      "commit": "3401e9684565e101c8da6c196f66c01160f77c9a",
+      "computedHash": "c4d45d906102f764638f583d486b06e44e8897f8f5a8c7aeeb0fba8c2497a225",
+      "skillPath": "skills/misc/setup-rust-pre-commit/SKILL.md",
+      "source": "rewrite-rs/skills",
+      "sourceType": "github"
+    },
+    "setup-rust-skills": {
+      "commit": "3401e9684565e101c8da6c196f66c01160f77c9a",
+      "computedHash": "c79a187ffadcf6b06fc839ecf623afaff847d9ce84655271d4518b16a7d0afbf",
+      "skillPath": "skills/workflow/setup-rust-skills/SKILL.md",
+      "source": "rewrite-rs/skills",
+      "sourceType": "github"
+    },
+    "shadcn": {
+      "commit": "d21b8fc0588601020c15e618446be9ac0ac5fc45",
+      "computedHash": "9c37b8142ce6b755f010f2893d6561f7e60f2be7bd28491684287e1aa6fb28ff",
+      "skillPath": "skills/shadcn/SKILL.md",
+      "source": "PyModel/react-frontend-skills",
+      "sourceType": "github"
+    },
+    "tailwind": {
+      "commit": "d21b8fc0588601020c15e618446be9ac0ac5fc45",
+      "computedHash": "48970e0d3348c1785a161f63d7ea3ad3d11d4b0bf0c050e3b2b842ae77ec70e3",
+      "skillPath": "skills/tailwind/SKILL.md",
+      "source": "PyModel/react-frontend-skills",
+      "sourceType": "github"
+    },
+    "tanstack-query": {
+      "commit": "d21b8fc0588601020c15e618446be9ac0ac5fc45",
+      "computedHash": "f8c8a1732516e3439d9811d6e4a63307dc8a97e65ff3a2b12cf361722fe2274c",
+      "skillPath": "skills/tanstack-query/SKILL.md",
+      "source": "PyModel/react-frontend-skills",
+      "sourceType": "github"
+    },
+    "tauri-architecture": {
+      "commit": "4b1eae04966cb50e240e2b01a0b3d205694c5a8e",
+      "computedHash": "6e6b4163091d6cb177fda6d2bcd6a0a1e1de79914c6dce7bd3aceb8ee1264ca7",
+      "skillPath": "skills/tauri-architecture/SKILL.md",
+      "source": "fxckcode/tauri-skills",
+      "sourceType": "github"
+    },
+    "tauri-architecture-patterns": {
+      "commit": "2cbfbccca5bc46362ca0400f6fb67fa91b94007f",
+      "computedHash": "79267c70a324bf2d1d1050b58f1488c9beee78e8abf2dac5cbafa25d998c5915",
+      "skillPath": "skills/tauri-architecture-patterns/SKILL.md",
+      "source": "NikolaKaplin/tauri-react-skills",
+      "sourceType": "github"
+    },
+    "tauri-core-systems": {
+      "commit": "2cbfbccca5bc46362ca0400f6fb67fa91b94007f",
+      "computedHash": "ba5bf35207d8f31d36dbcc8b61b976d6ae61019fd521dc76ed1823d1d4590118",
+      "skillPath": "skills/tauri-core-systems/SKILL.md",
+      "source": "NikolaKaplin/tauri-react-skills",
+      "sourceType": "github"
+    },
+    "tauri-data-storage": {
+      "commit": "2cbfbccca5bc46362ca0400f6fb67fa91b94007f",
+      "computedHash": "b67d4163d7ad03f918709f4a073b454e8c2de195f9347022b7006d628f6e408d",
+      "skillPath": "skills/tauri-data-storage/SKILL.md",
+      "source": "NikolaKaplin/tauri-react-skills",
+      "sourceType": "github"
+    },
+    "tauri-frontend": {
+      "commit": "4b1eae04966cb50e240e2b01a0b3d205694c5a8e",
+      "computedHash": "4ebb3a7723e53df8c3b5892514f7ead62f369ec385095273d2aa4049f71b7dcc",
+      "skillPath": "skills/tauri-frontend/SKILL.md",
+      "source": "fxckcode/tauri-skills",
+      "sourceType": "github"
+    },
+    "tauri-mobile": {
+      "commit": "4b1eae04966cb50e240e2b01a0b3d205694c5a8e",
+      "computedHash": "e9c3889e8b8d941a4c8a20e444b07ace1b0bb2e7a7e7903cf7d982c7f9a9e2ba",
+      "skillPath": "skills/tauri-mobile/SKILL.md",
+      "source": "fxckcode/tauri-skills",
+      "sourceType": "github"
+    },
+    "tauri-plugins": {
+      "commit": "4b1eae04966cb50e240e2b01a0b3d205694c5a8e",
+      "computedHash": "289c3b8f5698b1c6e781d925fbf91beecaa105d50172667ec2f8c4279a99fe25",
+      "skillPath": "skills/tauri-plugins/SKILL.md",
+      "source": "fxckcode/tauri-skills",
+      "sourceType": "github"
+    },
+    "tauri-quality-tooling": {
+      "commit": "2cbfbccca5bc46362ca0400f6fb67fa91b94007f",
+      "computedHash": "de89ff806ef2f724b00d1715ab34b5dc79c7490667656511cc70a0d1418134cd",
+      "skillPath": "skills/tauri-quality-tooling/SKILL.md",
+      "source": "NikolaKaplin/tauri-react-skills",
+      "sourceType": "github"
+    },
+    "tauri-react-architecture": {
+      "commit": "2cbfbccca5bc46362ca0400f6fb67fa91b94007f",
+      "computedHash": "5feaa64829a8fa4588852ccad16f3f1ac44b9203f9ac51d2aa98f1b2f63a6053",
+      "skillPath": "skills/tauri-react-architecture/SKILL.md",
+      "source": "NikolaKaplin/tauri-react-skills",
+      "sourceType": "github"
+    },
+    "tauri-release": {
+      "commit": "4b1eae04966cb50e240e2b01a0b3d205694c5a8e",
+      "computedHash": "21cc0eb00e6529cadc07421a46959e11803595c8e9e96bf037a4e54b80237b4c",
+      "skillPath": "skills/tauri-release/SKILL.md",
+      "source": "fxckcode/tauri-skills",
+      "sourceType": "github"
+    },
+    "tauri-release-distribution": {
+      "commit": "2cbfbccca5bc46362ca0400f6fb67fa91b94007f",
+      "computedHash": "e14dc4d1fbb394de850a385736d96df6a80ec4f60c8bbafe8ce91a731e3f855d",
+      "skillPath": "skills/tauri-release-distribution/SKILL.md",
+      "source": "NikolaKaplin/tauri-react-skills",
+      "sourceType": "github"
+    },
+    "tauri-rust": {
+      "commit": "4b1eae04966cb50e240e2b01a0b3d205694c5a8e",
+      "computedHash": "4387467dcf59a98286414b72d65d1730855746612c8052460e490c1fbaf8001a",
+      "skillPath": "skills/tauri-rust/SKILL.md",
+      "source": "fxckcode/tauri-skills",
+      "sourceType": "github"
+    },
+    "tauri-security": {
+      "commit": "4b1eae04966cb50e240e2b01a0b3d205694c5a8e",
+      "computedHash": "cfd6e47e2e21b83ea4d7b4337cee4b9897624f2e22351ffc8574e7667a9dee9c",
+      "skillPath": "skills/tauri-security/SKILL.md",
+      "source": "fxckcode/tauri-skills",
+      "sourceType": "github"
+    },
+    "tauri-setup": {
+      "commit": "4b1eae04966cb50e240e2b01a0b3d205694c5a8e",
+      "computedHash": "7296828265c93a664d457e59e0342a8836c0f8be60fdf1fdd038e60a248881b8",
+      "skillPath": "skills/tauri-setup/SKILL.md",
+      "source": "fxckcode/tauri-skills",
+      "sourceType": "github"
+    },
+    "tauri-testing": {
+      "commit": "4b1eae04966cb50e240e2b01a0b3d205694c5a8e",
+      "computedHash": "d272a903d0da75e019c54ae3fa7431deafe0417b855ffc8f4fc16d39af8d2b2e",
+      "skillPath": "skills/tauri-testing/SKILL.md",
+      "source": "fxckcode/tauri-skills",
+      "sourceType": "github"
+    },
+    "tauri-ui-ux": {
+      "commit": "2cbfbccca5bc46362ca0400f6fb67fa91b94007f",
+      "computedHash": "50521a4dd67bb337a7be19ec383908e21be5199b06793227a9e8b6f6b21f6bf1",
+      "skillPath": "skills/tauri-ui-ux/SKILL.md",
+      "source": "NikolaKaplin/tauri-react-skills",
+      "sourceType": "github"
+    },
+    "tdd": {
+      "commit": "d21b8fc0588601020c15e618446be9ac0ac5fc45",
+      "computedHash": "d172581e7d703d5d22cae82ca5a057b6329fb5de11228b378163cebb509f093b",
+      "skillPath": "skills/tdd/SKILL.md",
+      "source": "PyModel/react-frontend-skills",
+      "sourceType": "github"
+    },
+    "type-driven-design": {
+      "commit": "3401e9684565e101c8da6c196f66c01160f77c9a",
+      "computedHash": "2a3fed4dd8fd866d8887081b60fe61211cffcc27b7fdf95aaf3fb415fc062200",
+      "skillPath": "skills/rust/type-driven-design/SKILL.md",
+      "source": "rewrite-rs/skills",
+      "sourceType": "github"
+    },
+    "typescript": {
+      "commit": "d21b8fc0588601020c15e618446be9ac0ac5fc45",
+      "computedHash": "62842665b2aad317ff1387080aaebddba22b4e0b49bfe4f55adf60325c1688db",
+      "skillPath": "skills/typescript/SKILL.md",
+      "source": "PyModel/react-frontend-skills",
+      "sourceType": "github"
+    },
+    "ui-design": {
+      "commit": "d21b8fc0588601020c15e618446be9ac0ac5fc45",
+      "computedHash": "143fbe4d8ff7e11b81dc0e32bdc20c67118c3ace111a94a162a5efcdb733f13a",
+      "skillPath": "skills/ui-design/SKILL.md",
+      "source": "PyModel/react-frontend-skills",
+      "sourceType": "github"
+    },
+    "unsafe-rust": {
+      "commit": "3401e9684565e101c8da6c196f66c01160f77c9a",
+      "computedHash": "d98adbda3866ea97a51109866770a19068770b8c9972cc248d897c0ea9399c93",
+      "skillPath": "skills/rust/unsafe-rust/SKILL.md",
+      "source": "rewrite-rs/skills",
+      "sourceType": "github"
+    },
+    "vercel-composition-patterns": {
+      "commit": "d21b8fc0588601020c15e618446be9ac0ac5fc45",
+      "computedHash": "434804ab4dfac09a5974aaaf7478abd92bcd2a025d4fcb87821e14788898e7ea",
+      "skillPath": "skills/vercel-composition-patterns/SKILL.md",
+      "source": "PyModel/react-frontend-skills",
+      "sourceType": "github"
+    },
+    "vercel-react-best-practices": {
+      "commit": "d21b8fc0588601020c15e618446be9ac0ac5fc45",
+      "computedHash": "3622859fcd213bddf26ca528c0da5bfac5244105342d2c138981e19455426580",
+      "skillPath": "skills/vercel-react-best-practices/SKILL.md",
+      "source": "PyModel/react-frontend-skills",
+      "sourceType": "github"
+    },
+    "vitest": {
+      "commit": "d21b8fc0588601020c15e618446be9ac0ac5fc45",
+      "computedHash": "181770f7435113fd2b05fb70ec27f4204fd99a801e328dad99c665f880abedc5",
+      "skillPath": "skills/vitest/SKILL.md",
+      "source": "PyModel/react-frontend-skills",
+      "sourceType": "github"
+    },
+    "web-design-guidelines": {
+      "commit": "d21b8fc0588601020c15e618446be9ac0ac5fc45",
+      "computedHash": "005d661670837cc1b71ce2c613cdbd317c424f9b177b159cfe6df40f7691c272",
+      "skillPath": "skills/web-design-guidelines/SKILL.md",
+      "source": "PyModel/react-frontend-skills",
+      "sourceType": "github"
+    },
+    "zod": {
+      "commit": "d21b8fc0588601020c15e618446be9ac0ac5fc45",
+      "computedHash": "3b12f342ef58c1461014c231df61bd9534a60bcffb2ce6e9c32fd21e48785417",
+      "skillPath": "skills/zod/SKILL.md",
+      "source": "PyModel/react-frontend-skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

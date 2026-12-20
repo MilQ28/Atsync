@@ -1,0 +1,4 @@
+interface:
+  display_name: "Tauri Quality Tooling"
+  short_description: "Build tests, static analysis, CI, logging, and docs"
+  default_prompt: "Use $tauri-quality-tooling to improve testing, static analysis, CI, bundle diagnostics, logging, or developer documentation in this Tauri repository."

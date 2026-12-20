@@ -1,0 +1,4 @@
+interface:
+  display_name: "Tauri Release and Distribution"
+  short_description: "Ship signed cross-platform Tauri releases safely"
+  default_prompt: "Use $tauri-release-distribution to design, implement, or review this Tauri release, signing, installer, or updater workflow."

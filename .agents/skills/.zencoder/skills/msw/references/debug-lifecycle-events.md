@@ -1,0 +1,104 @@
+---
+title: Use Lifecycle Events for Debugging
+impact: LOW
+impactDescription: Provides visibility into request interception; aids troubleshooting
+tags: debug, lifecycle, events, logging, observability
+---
+
+## Use Lifecycle Events for Debugging
+
+Subscribe to lifecycle events to observe request interception, matching, and responses. This is invaluable for debugging why handlers aren't matching or responses aren't arriving.
+
+**Incorrect (guessing why requests fail):**
+
+```typescript
+// No visibility into what MSW is doing
+const server = setupServer(...handlers)
+server.listen()
+
+// Tests fail mysteriously - is the handler matching? Is the response correct?
+```
+
+**Correct (lifecycle event logging):**
+
+```typescript
+import { setupServer } from 'msw/node'
+import { handlers } from './handlers'
+
+const server = setupServer(...handlers)
+
+// Log all intercepted requests
+server.events.on('request:start', ({ request }) => {
+  console.log('MSW intercepted:', request.method, request.url)
+})
+
+// Log when a handler matches, and which one (handler: MSW 3.0.5+)
+server.events.on('request:match', ({ request, handler }) => {
+  console.log('MSW matched:', request.method, request.url, 'via', handler.info.header)
+})
+
+// Log mocked responses (request:end carries no response)
+server.events.on('response:mocked', ({ request, response }) => {
+  console.log(
+    'MSW responded:',
+    request.method,
+    request.url,
+    '→',
+    response.status
+  )
+})
+
+// Log unhandled requests
+server.events.on('request:unhandled', ({ request }) => {
+  console.warn('MSW unhandled:', request.method, request.url)
+})
+
+// Log WebSocket connections and their errors
+server.events.on('websocket:connection', ({ url }) => {
+  console.log('MSW WebSocket:', url.href)
+})
+server.events.on('websocket:error', ({ url, error }) => {
+  console.error('MSW WebSocket errored:', url.href, error)
+})
+```
+
+**Conditional logging:**
+
+```typescript
+// Only log in debug mode
+if (process.env.DEBUG_MSW) {
+  server.events.on('request:start', ({ request }) => {
+    console.log('[MSW]', request.method, request.url)
+  })
+}
+```
+
+**Event types:**
+- `request:start` - Request intercepted by MSW
+- `request:match` - Handler found for request; the event also carries the matching `handler`
+- `request:unhandled` - No handler matched
+- `request:end` - Response sent (mocked or passthrough)
+- `response:mocked` - Mocked response sent
+- `response:bypass` - Request passed through to network
+- `unhandledException` - Resolver threw
+- `websocket:connection` - WebSocket connection intercepted
+- `websocket:error` - Intercepted WebSocket connection errored
+
+Types: `HttpNetworkFrameEventMap` and `WebSocketNetworkFrameEventMap` from `'msw/experimental'`.
+
+**Cleanup:**
+
+```typescript
+// Remove event listeners when done
+server.events.on('request:start', handler)
+server.events.removeListener('request:start', handler)
+
+// Or remove every listener (optionally for one event name)
+server.events.removeAllListeners()
+```
+
+**When NOT to use this pattern:**
+- Production builds should not include debug logging
+- CI environments may want minimal logging for cleaner output
+
+Reference: [MSW Lifecycle Events](https://mswjs.io/api/life-cycle-events)

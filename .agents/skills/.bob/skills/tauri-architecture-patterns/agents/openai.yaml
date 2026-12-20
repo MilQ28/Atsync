@@ -1,0 +1,4 @@
+interface:
+  display_name: "Tauri Architecture Patterns"
+  short_description: "Design Tauri ownership and application boundaries"
+  default_prompt: "Use $tauri-architecture-patterns to design or review the ownership, Rust boundaries, state, and failure behavior of this Tauri feature."

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Tauri React Architecture"
+  short_description: "Architect robust Tauri, React, and Rust apps"
+  default_prompt: "Use $tauri-react-architecture to design or review a Tauri feature with clear Rust, command, state, and React boundaries."

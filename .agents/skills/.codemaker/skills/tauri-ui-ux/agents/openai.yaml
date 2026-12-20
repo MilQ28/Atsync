@@ -1,0 +1,4 @@
+interface:
+  display_name: "Tauri UI and UX"
+  short_description: "Build polished localized cross-platform desktop UI"
+  default_prompt: "Use $tauri-ui-ux to implement or review this Tauri React interface, localization, notification, or platform-specific UX."

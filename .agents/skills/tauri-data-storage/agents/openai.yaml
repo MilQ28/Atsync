@@ -1,0 +1,4 @@
+interface:
+  display_name: "Tauri Data and Storage"
+  short_description: "Design persistence, databases, APIs, and caching"
+  default_prompt: "Use $tauri-data-storage to design or implement this Tauri persistence, database, credential, or external API workflow."

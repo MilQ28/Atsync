@@ -1,0 +1,4 @@
+interface:
+  display_name: "Tauri Core Systems"
+  short_description: "Build commands, menus, shortcuts, plugins, and windows"
+  default_prompt: "Use $tauri-core-systems to implement this Tauri command, action, menu, shortcut, plugin, event, or auxiliary-window workflow."
