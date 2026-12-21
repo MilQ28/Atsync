@@ -1,0 +1,266 @@
+.companion-shell {
+  min-height: 100vh;
+  color: #dce5e8;
+  background:
+    linear-gradient(rgba(255, 255, 255, 0.02) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.02) 1px, transparent 1px),
+    #0b0d10;
+  background-size: 30px 30px;
+}
+
+.companion-header {
+  min-height: calc(68px + max(env(safe-area-inset-top, 0px), 24px));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: max(env(safe-area-inset-top, 0px), 24px) 20px 0;
+  border-bottom: 1px solid #24282e;
+  background: rgba(13, 15, 18, 0.96);
+}
+
+.companion-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: #f0f4f5;
+  font-size: 12px;
+  font-weight: 750;
+  letter-spacing: 0.16em;
+}
+
+.companion-mark {
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border: 1px solid #4f5a64;
+  color: #79d5b1;
+  font-size: 11px;
+}
+
+.companion-state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #98a3ad;
+  font-size: 11px;
+}
+
+.companion-state-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #707b85;
+}
+
+.companion-state.online .companion-state-dot {
+  background: #79d5b1;
+  box-shadow: 0 0 10px rgba(121, 213, 177, 0.5);
+}
+
+.companion-content {
+  width: min(100% - 36px, 520px);
+  margin: 0 auto;
+  padding: 46px 0 32px;
+}
+
+.companion-eyebrow {
+  margin: 0 0 8px;
+  color: #84919b;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+}
+
+.companion-content h1 {
+  margin: 0;
+  color: #f0f4f5;
+  font-size: clamp(24px, 7vw, 32px);
+  letter-spacing: -0.035em;
+}
+
+.companion-intro {
+  margin: 12px 0 26px;
+  color: #9aa5ae;
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.companion-pair-form,
+.companion-status-panel,
+.companion-boundary {
+  border: 1px solid #2a3036;
+  background: rgba(17, 20, 25, 0.97);
+}
+
+.companion-pair-form {
+  display: grid;
+  gap: 12px;
+  padding: 20px;
+}
+
+.companion-pair-form label {
+  color: #aab4bc;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.companion-pair-form input {
+  min-height: 58px;
+  width: 100%;
+  border: 1px solid #3a424a;
+  border-radius: 4px;
+  outline: none;
+  color: #e8f0f1;
+  background: #0c0f12;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 27px;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  text-align: center;
+}
+
+.companion-pair-form input:focus {
+  border-color: #79d5b1;
+}
+
+.companion-pair-form small {
+  color: #86929c;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.companion-pair-form button,
+.companion-actions button {
+  min-height: 42px;
+  padding: 0 14px;
+  border: 1px solid #3e5f53;
+  border-radius: 4px;
+  color: #8ce0bb;
+  background: #172a23;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.companion-pair-form button:disabled,
+.companion-actions button:disabled {
+  cursor: wait;
+  opacity: 0.55;
+}
+
+.companion-status-panel {
+  padding: 18px;
+}
+
+.companion-status-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid #24282e;
+}
+
+.companion-status-heading h2 {
+  margin: 0;
+  color: #e8eff1;
+  font-size: 17px;
+}
+
+.companion-online-badge {
+  padding: 5px 9px;
+  border: 1px solid #315746;
+  border-radius: 999px;
+  color: #79d5b1;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.companion-online-badge.pending {
+  border-color: #3a424a;
+  color: #a4afb7;
+  background: #14181d;
+}
+
+.companion-details {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 16px 0;
+}
+
+.companion-details div {
+  padding: 12px;
+  border: 1px solid #242a30;
+  background: #0d1013;
+}
+
+.companion-details dt {
+  color: #82909b;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.companion-details dd {
+  margin: 8px 0 0;
+  color: #dce5e8;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 12px;
+}
+
+.companion-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.companion-actions .companion-revoke {
+  border-color: #5b3638;
+  color: #e59b9b;
+  background: #261719;
+}
+
+.companion-boundary {
+  margin-top: 20px;
+  padding: 16px;
+}
+
+.companion-boundary strong {
+  color: #d5dedf;
+  font-size: 11px;
+}
+
+.companion-boundary p {
+  margin: 7px 0 0;
+  color: #8d98a2;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.companion-message {
+  margin: 14px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.companion-message.error {
+  color: #e69b9b;
+}
+
+.companion-message.success {
+  color: #8ce0bb;
+}
+
+@media (max-width: 720px) {
+  body {
+    min-width: 320px;
+    min-height: 100vh;
+    overflow: auto;
+  }
+}

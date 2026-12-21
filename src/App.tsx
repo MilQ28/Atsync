@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import "./App.css";
+import Companion from "./Companion";
 
 type ControllerStatus = {
   controller_ready: boolean;
@@ -20,6 +22,11 @@ type AndroidDevice = {
   product: string | null;
   compute_supported: boolean;
   compute_message: string;
+  capabilities: {
+    protocol_version: string;
+    supported_operations: string[];
+    architecture: string | null;
+  } | null;
 };
 
 type StatusState =
@@ -39,6 +46,9 @@ type WorkerSnapshot = {
 type DeviceResources = {
   device_id: string;
   battery_percent: number | null;
+  cpu_load_average_1m: number | null;
+  available_memory_mb: number | null;
+  thermal_status: string | null;
   status: "available" | "error";
   message: string;
 };
@@ -68,40 +78,110 @@ type DeviceDetails = {
   firmware_search_url: string;
 };
 
+type AndroidContribution = {
+  device_id: string;
+  range: [number, number];
+  result: number;
+  duration_ms: number;
+  measured_items_per_second: number;
+};
+
 type DistributedTaskResult = {
-  operation: "prime-count";
+  operation: "prime-count" | "sum-squares";
   limit: number;
   controller_result: number;
   android_result: number;
   combined_result: number;
-  android_device_id: string;
   controller_range: [number, number];
-  android_range: [number, number];
   controller_duration_ms: number;
-  android_duration_ms: number;
+  android_contributions: AndroidContribution[];
   total_duration_ms: number;
   local_baseline_duration_ms: number;
   measured_controller_items_per_second: number;
-  measured_android_items_per_second: number;
   result_valid: boolean;
 };
 
+type DistributedTaskProgress = {
+  task_id: string;
+  stage: string;
+  message: string;
+};
+
+type CompanionPairingOffer = {
+  code: string;
+  device_id: string;
+  expires_in_seconds: number;
+};
+
+type CompanionPairingSnapshot = {
+  paired: boolean;
+  waiting_for_companion: boolean;
+  device_id: string | null;
+};
+
+const MAX_ANDROID_WORKERS_PER_TASK = 8;
+
 function App() {
+  const [androidRuntime, setAndroidRuntime] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    if (!(window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__) {
+      setAndroidRuntime(false);
+      return;
+    }
+
+    let active = true;
+    void invoke<boolean>("is_android_runtime")
+      .then((isAndroid) => {
+        if (active) setAndroidRuntime(isAndroid);
+      })
+      .catch(() => {
+        if (active) setAndroidRuntime(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  if (androidRuntime === null) {
+    return (
+      <main className="companion-shell" aria-live="polite">
+        <p className="companion-intro">Starting ATSYNC…</p>
+      </main>
+    );
+  }
+  return androidRuntime ? <Companion /> : <DesktopApp />;
+}
+
+function DesktopApp() {
   const [status, setStatus] = useState<StatusState>({ kind: "loading" });
-  const [activeView, setActiveView] = useState<"overview" | "devices" | "tasks">("overview");
+  const [activeView, setActiveView] = useState<
+    "overview" | "devices" | "tasks" | "companion"
+  >("overview");
   const [workers, setWorkers] = useState<WorkerSnapshot[]>([]);
   const [resources, setResources] = useState<DeviceResources | null>(null);
   const [deviceDetails, setDeviceDetails] = useState<DeviceDetails | null>(null);
   const [selectedDeviceId, setSelectedDeviceId] = useState("");
+  const [selectedDeviceIds, setSelectedDeviceIds] = useState<string[]>([]);
   const [deviceError, setDeviceError] = useState<string | null>(null);
   const [deviceRefreshRevision, setDeviceRefreshRevision] = useState(0);
   const [tasks, setTasks] = useState<TaskSnapshot[]>([]);
-  const [taskOperation, setTaskOperation] = useState<"fibonacci" | "prime-count">("fibonacci");
+  const [taskOperation, setTaskOperation] = useState<
+    "fibonacci" | "prime-count" | "sum-squares"
+  >("fibonacci");
   const [taskInput, setTaskInput] = useState("10");
   const [taskMode, setTaskMode] = useState<"local" | "distributed">("local");
   const [distributedResults, setDistributedResults] = useState<DistributedTaskResult[]>([]);
   const [taskError, setTaskError] = useState<string | null>(null);
   const [taskBusy, setTaskBusy] = useState(false);
+  const [activeDistributedTaskId, setActiveDistributedTaskId] = useState<string | null>(null);
+  const [taskProgress, setTaskProgress] = useState<DistributedTaskProgress | null>(null);
+  const [companionDeviceId, setCompanionDeviceId] = useState("");
+  const [pairingOffer, setPairingOffer] = useState<CompanionPairingOffer | null>(null);
+  const [pairingSnapshot, setPairingSnapshot] =
+    useState<CompanionPairingSnapshot | null>(null);
+  const [pairingError, setPairingError] = useState<string | null>(null);
+  const [pairingBusy, setPairingBusy] = useState(false);
 
   const refreshStatus = async () => {
     setStatus({ kind: "loading" });
@@ -115,6 +195,7 @@ function App() {
         setResources(null);
         setDeviceDetails(null);
         setSelectedDeviceId("");
+        setSelectedDeviceIds([]);
         setDeviceError(null);
         setTasks([]);
         return;
@@ -132,12 +213,28 @@ function App() {
           ? current
           : data.devices.find((device) => device.compute_supported)?.id ?? "",
       );
+      setSelectedDeviceIds((current) => {
+        const available = data.devices
+          .filter((device) => device.compute_supported)
+          .map((device) => device.id);
+        const availableSet = new Set(available);
+        const retained = current.filter((deviceId) => availableSet.has(deviceId));
+        return retained.length > 0
+          ? retained.slice(0, MAX_ANDROID_WORKERS_PER_TASK)
+          : available.slice(0, MAX_ANDROID_WORKERS_PER_TASK);
+      });
+      setCompanionDeviceId((current) =>
+        data.devices.some((device) => device.id === current && device.authorized)
+          ? current
+          : data.devices.find((device) => device.authorized)?.id ?? "",
+      );
     } catch (error) {
       setStatus({
         kind: "error",
         message: error instanceof Error ? error.message : String(error),
       });
       setSelectedDeviceId("");
+      setSelectedDeviceIds([]);
     }
   };
 
@@ -193,22 +290,57 @@ function App() {
     }
 
     setTaskError(null);
+    setTaskProgress(null);
     setTaskBusy(true);
     try {
       if (taskMode === "distributed") {
-        if (taskOperation !== "prime-count") {
-          setTaskError("Distributed execution currently supports prime-count only.");
+        const compatibleWorkerIds = new Set(
+          data?.devices
+            .filter(
+              (device) =>
+                device.compute_supported &&
+                device.capabilities?.supported_operations.includes(taskOperation),
+            )
+            .map((device) => device.id) ?? [],
+        );
+        if (
+          selectedDeviceIds.length === 0 ||
+          selectedDeviceIds.length > MAX_ANDROID_WORKERS_PER_TASK ||
+          selectedDeviceIds.some((deviceId) => !compatibleWorkerIds.has(deviceId))
+        ) {
+          setTaskError(`Select 1–${MAX_ANDROID_WORKERS_PER_TASK} authorized, compatible Android workers.`);
           return;
         }
-        const selectedDevice = data?.devices.find((device) => device.id === selectedDeviceId);
-        if (!selectedDevice?.compute_supported) {
-          setTaskError("Select an authorized, compatible Android compute device.");
-          return;
+        const taskId = crypto.randomUUID();
+        const unlisten = await listen<DistributedTaskProgress>(
+          "distributed-task-progress",
+          ({ payload }) => {
+            if (payload.task_id === taskId) {
+              setTaskProgress(payload);
+            }
+          },
+        );
+        let result: DistributedTaskResult;
+        try {
+          await invoke("prepare_distributed_task", {
+            taskId,
+            operation: taskOperation,
+          });
+          setActiveDistributedTaskId(taskId);
+          setTaskProgress({
+            task_id: taskId,
+            stage: "starting",
+            message: "Preparing distributed task.",
+          });
+          result = await invoke<DistributedTaskResult>("execute_distributed_task", {
+            taskId,
+            deviceIds: selectedDeviceIds,
+            limit: input,
+            operation: taskOperation,
+          });
+        } finally {
+          unlisten();
         }
-        const result = await invoke<DistributedTaskResult>("execute_distributed_prime_count", {
-          deviceId: selectedDevice.id,
-          limit: input,
-        });
         setDistributedResults((current) => [result, ...current]);
         if (!result.result_valid) {
           setTaskError("Worker results did not match the controller's validation result.");
@@ -227,14 +359,99 @@ function App() {
       });
       setTasks((current) => [completed, ...current.filter((item) => item.task_id !== completed.task_id)]);
     } catch (error) {
-      setTaskError(error instanceof Error ? error.message : String(error));
+      const message = error instanceof Error ? error.message : String(error);
+      setTaskError(
+        message.includes("cancelled by user")
+          ? "Distributed task cancelled."
+          : message,
+      );
     } finally {
       setTaskBusy(false);
+      setActiveDistributedTaskId(null);
     }
   };
 
+  const cancelDistributedTask = async () => {
+    if (!activeDistributedTaskId) return;
+    setTaskError("Stopping distributed task…");
+    try {
+      await invoke("cancel_distributed_task", {
+        taskId: activeDistributedTaskId,
+      });
+    } catch (error) {
+      setTaskError(error instanceof Error ? error.message : String(error));
+    }
+  };
+
+  const startCompanionPairing = async () => {
+    if (!companionDeviceId || pairingBusy) return;
+    setPairingBusy(true);
+    setPairingError(null);
+    try {
+      const offer = await invoke<CompanionPairingOffer>("begin_companion_pairing", {
+        deviceId: companionDeviceId,
+      });
+      setPairingOffer(offer);
+      setPairingSnapshot({
+        paired: false,
+        waiting_for_companion: true,
+        device_id: offer.device_id,
+      });
+    } catch (error) {
+      setPairingError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setPairingBusy(false);
+    }
+  };
+
+  const stopCompanionPairing = async () => {
+    if (pairingBusy) return;
+    setPairingBusy(true);
+    setPairingError(null);
+    try {
+      await invoke("revoke_companion_pairing");
+      setPairingOffer(null);
+      setPairingSnapshot(null);
+    } catch (error) {
+      setPairingError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setPairingBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeView !== "companion" || !pairingOffer) {
+      return;
+    }
+
+    let active = true;
+    const refreshPairingState = async () => {
+      try {
+        const snapshot = await invoke<CompanionPairingSnapshot>(
+          "get_companion_pairing_state",
+        );
+        if (active) setPairingSnapshot(snapshot);
+      } catch (error) {
+        if (active) {
+          setPairingError(error instanceof Error ? error.message : String(error));
+        }
+      }
+    };
+
+    void refreshPairingState();
+    const timer = window.setInterval(() => void refreshPairingState(), 1500);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [activeView, pairingOffer]);
+
   const data = status.kind === "ready" ? status.data : null;
   const computeDevices = data?.devices.filter((device) => device.compute_supported) ?? [];
+  const authorizedDevices = data?.devices.filter((device) => device.authorized) ?? [];
+  const operationDevices = computeDevices.filter((device) =>
+    device.capabilities?.supported_operations.includes(taskOperation),
+  );
   const taskCount = taskMode === "distributed" ? distributedResults.length : tasks.length;
 
   return (
@@ -273,6 +490,15 @@ function App() {
             <span className="nav-icon">03</span>
             Tasks
           </button>
+          <button
+            className={`nav-item ${activeView === "companion" ? "active" : ""}`}
+            type="button"
+            aria-current={activeView === "companion" ? "page" : undefined}
+            onClick={() => setActiveView("companion")}
+          >
+            <span className="nav-icon">04</span>
+            Companion
+          </button>
         </nav>
 
         <div className="sidebar-footer">
@@ -289,16 +515,20 @@ function App() {
                 ? "System overview"
                 : activeView === "devices"
                   ? "Device discovery"
-                  : taskMode === "distributed"
-                    ? "Distributed compute"
-                    : "Local compute"}
+                  : activeView === "companion"
+                    ? "USB pairing"
+                    : taskMode === "distributed"
+                      ? "Distributed compute"
+                      : "Local compute"}
             </p>
             <h1>
               {activeView === "overview"
                 ? "Controller"
                 : activeView === "devices"
                   ? "Devices"
-                  : "Tasks"}
+                  : activeView === "companion"
+                    ? "Companion"
+                    : "Tasks"}
             </h1>
           </div>
           <button
@@ -310,6 +540,91 @@ function App() {
             {status.kind === "loading" ? "Scanning…" : "Scan devices"}
           </button>
         </header>
+
+        {activeView === "companion" && (
+          <section className="device-panel companion-desktop-panel" aria-label="Android companion pairing">
+            <div className="panel-heading">
+              <div>
+                <p className="eyebrow">Explicit USB pairing</p>
+                <h2>Connect a phone to this laptop</h2>
+              </div>
+              <span className={`connection-badge ${pairingSnapshot?.paired ? "connected" : "disconnected"}`}>
+                {pairingSnapshot?.paired
+                  ? "Paired"
+                  : pairingSnapshot?.waiting_for_companion
+                    ? "Waiting"
+                    : "Not paired"}
+              </span>
+            </div>
+            <p className="panel-detail companion-desktop-intro">
+              Connect a phone with USB debugging enabled and approved. ATSYNC
+              opens a loopback-only USB route; the phone receives read-only
+              laptop status access after entering this one-time code.
+            </p>
+            <div className="companion-desktop-controls">
+              <label>
+                Authorized Android phone
+                <select
+                  value={companionDeviceId}
+                  onChange={(event) => setCompanionDeviceId(event.currentTarget.value)}
+                  disabled={pairingBusy || authorizedDevices.length === 0}
+                >
+                  {authorizedDevices.length === 0 && (
+                    <option value="">No authorized ADB phone</option>
+                  )}
+                  {authorizedDevices.map((device) => (
+                    <option key={device.id} value={device.id}>
+                      {device.model ?? device.id} · {device.id}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button
+                className="submit-task"
+                type="button"
+                onClick={() => void startCompanionPairing()}
+                disabled={pairingBusy || !companionDeviceId}
+              >
+                {pairingBusy ? "Working…" : "Start pairing"}
+              </button>
+            </div>
+            {pairingOffer && (
+              <div className="companion-pairing-status">
+                <div>
+                  <p className="eyebrow">
+                    {pairingSnapshot?.paired
+                      ? "Session established"
+                      : pairingSnapshot?.waiting_for_companion
+                        ? "Enter this code on the phone"
+                        : "No active session"}
+                  </p>
+                  {pairingSnapshot?.waiting_for_companion && (
+                    <code className="companion-pairing-code">{pairingOffer.code}</code>
+                  )}
+                  <p className="panel-detail">
+                    Target: {pairingOffer.device_id}
+                    {pairingSnapshot?.waiting_for_companion &&
+                      " · One-time code expires within 5 minutes"}
+                  </p>
+                </div>
+                <button
+                  className="cancel-task"
+                  type="button"
+                  onClick={() => void stopCompanionPairing()}
+                  disabled={pairingBusy}
+                >
+                  Revoke / stop
+                </button>
+              </div>
+            )}
+            {pairingError && <p className="task-error" role="alert">{pairingError}</p>}
+            <div className="companion-desktop-boundary">
+              This milestone exposes only laptop name and online/session status.
+              It does not expose a terminal, arbitrary commands, screen capture,
+              or remote input.
+            </div>
+          </section>
+        )}
 
         {activeView === "devices" && (
           <>
@@ -331,6 +646,12 @@ function App() {
                     <p className="panel-detail">
                       {device.id} · ADB {device.connection_state} · {device.compute_message}
                     </p>
+                    {device.capabilities && (
+                      <p className="panel-detail">
+                        Protocol {device.capabilities.protocol_version} · {device.capabilities.supported_operations.join(", ")}
+                        {device.capabilities.architecture && ` · ${device.capabilities.architecture}`}
+                      </p>
+                    )}
                   </div>
                   <span className={`connection-badge ${device.compute_supported ? "connected" : device.authorized ? "error" : "disconnected"}`}>
                     {device.compute_supported ? "Ready" : device.authorized ? "Unsupported" : device.connection_state}
@@ -430,7 +751,9 @@ function App() {
                 <h2>{taskCount === 0 ? "No tasks submitted" : `${taskCount} task${taskCount === 1 ? "" : "s"}`}</h2>
               </div>
               <span className={`connection-badge ${taskMode === "distributed" ? "connected" : "disconnected"}`}>
-                {taskMode === "distributed" ? "Controller + Android" : "Controller only"}
+                {taskMode === "distributed"
+                  ? `Controller + ${selectedDeviceIds.length} worker${selectedDeviceIds.length === 1 ? "" : "s"}`
+                  : "Controller only"}
               </span>
             </div>
             <form
@@ -447,42 +770,69 @@ function App() {
                   onChange={(event) => {
                     const mode = event.currentTarget.value as "local" | "distributed";
                     setTaskMode(mode);
-                    if (mode === "distributed") setTaskOperation("prime-count");
+                    if (mode === "distributed") {
+                      setTaskOperation("prime-count");
+                      setTaskInput((current) => Number(current) < 100 ? "10000" : current);
+                    }
                   }}
                 >
                   <option value="local">Controller only</option>
                   <option value="distributed" disabled={computeDevices.length === 0}>
-                    Controller + Android worker
+                    Controller + Android workers
                   </option>
                 </select>
               </label>
               {taskMode === "distributed" && (
                 <label>
-                  Android worker
+                  Android workers for {taskOperation}
                   <select
-                    value={selectedDeviceId}
-                    onChange={(event) => setSelectedDeviceId(event.currentTarget.value)}
+                    multiple
+                    size={Math.min(Math.max(operationDevices.length, 2), 5)}
+                    value={selectedDeviceIds}
+                    onChange={(event) => {
+                      const selected = Array.from(
+                        event.currentTarget.selectedOptions,
+                        (option) => option.value,
+                      );
+                      if (selected.length > MAX_ANDROID_WORKERS_PER_TASK) {
+                        setTaskError(`Select no more than ${MAX_ANDROID_WORKERS_PER_TASK} Android workers.`);
+                        return;
+                      }
+                      setSelectedDeviceIds(selected);
+                      setTaskError(null);
+                    }}
                   >
-                    {computeDevices.map((device) => (
+                    {operationDevices.map((device) => (
                       <option key={device.id} value={device.id}>
                         {device.model ?? device.id} · {device.id}
                       </option>
                     ))}
                   </select>
+                  <small className="worker-selection-hint">
+                    Choose up to {MAX_ANDROID_WORKERS_PER_TASK}; hold Ctrl to select multiple.
+                    Only workers advertising this operation are listed.
+                  </small>
                 </label>
               )}
               <label>
                 Operation
                 <select
                   value={taskOperation}
-                  onChange={(event) =>
-                    setTaskOperation(event.currentTarget.value as "fibonacci" | "prime-count")
-                  }
+                  onChange={(event) => {
+                    setTaskOperation(
+                      event.currentTarget.value as
+                        | "fibonacci"
+                        | "prime-count"
+                        | "sum-squares",
+                    );
+                    setSelectedDeviceIds([]);
+                  }}
                 >
                   <option value="fibonacci" disabled={taskMode === "distributed"}>
                     Fibonacci (controller only)
                   </option>
                   <option value="prime-count">Prime count</option>
+                  <option value="sum-squares">Sum of squares</option>
                 </select>
               </label>
               <label>
@@ -495,18 +845,39 @@ function App() {
                   onChange={(event) => setTaskInput(event.currentTarget.value)}
                 />
               </label>
-              <button
-                className="submit-task"
-                type="submit"
-                disabled={taskBusy || (taskMode === "distributed" && !selectedDeviceId)}
-              >
-                {taskBusy
-                  ? "Computing…"
-                  : taskMode === "distributed"
-                    ? "Run distributed"
-                    : "Run locally"}
-              </button>
+              <div className="task-actions">
+                <button
+                  className="submit-task"
+                  type="submit"
+                  disabled={
+                    taskBusy ||
+                    (taskMode === "distributed" &&
+                      (selectedDeviceIds.length === 0 ||
+                        selectedDeviceIds.length > MAX_ANDROID_WORKERS_PER_TASK))
+                  }
+                >
+                  {taskBusy
+                    ? "Computing…"
+                    : taskMode === "distributed"
+                      ? "Run distributed"
+                      : "Run locally"}
+                </button>
+                {activeDistributedTaskId && (
+                  <button
+                    className="cancel-task"
+                    type="button"
+                    onClick={() => void cancelDistributedTask()}
+                  >
+                    Cancel task
+                  </button>
+                )}
+              </div>
             </form>
+            {taskProgress && (
+              <p className={`task-progress ${taskProgress.stage}`} role="status">
+                {taskProgress.message}
+              </p>
+            )}
             {taskError && <p className="task-error" role="alert">{taskError}</p>}
             {taskMode === "distributed" && distributedResults.length > 0 && (
               <div className="distributed-results">
@@ -516,13 +887,18 @@ function App() {
                   const comparativeLabel = distributedMs <= baselineMs
                     ? `${(baselineMs / distributedMs).toFixed(2)}× faster`
                     : `${(distributedMs / baselineMs).toFixed(1)}× slower`;
+                  const workerIds = result.android_contributions
+                    .map((contribution) => contribution.device_id)
+                    .join(", ");
                   return (
-                    <article className="distributed-result" key={`${result.android_device_id}-${result.limit}-${index}`}>
+                    <article className="distributed-result" key={`${workerIds}-${result.limit}-${index}`}>
                       <div className="distributed-result-heading">
                         <div>
-                          <p className="panel-title">Prime count through {result.limit.toLocaleString()}</p>
+                          <p className="panel-title">
+                            {result.operation === "prime-count" ? "Prime count" : "Sum of squares"} through {result.limit.toLocaleString()}
+                          </p>
                           <p className="panel-detail">
-                            Combined {result.result_valid ? "verified" : "validation failed"} · Device {result.android_device_id}
+                            Combined {result.result_valid ? "verified" : "validation failed"} · {result.android_contributions.length} Android worker{result.android_contributions.length === 1 ? "" : "s"}
                           </p>
                         </div>
                         <strong>{result.combined_result.toLocaleString()}</strong>
@@ -531,17 +907,29 @@ function App() {
                         <div>
                           <span>Controller contribution</span>
                           <strong>{result.controller_result.toLocaleString()}</strong>
-                          <small>{result.controller_range[0].toLocaleString()}–{result.controller_range[1].toLocaleString()} · {result.controller_duration_ms} ms</small>
+                          <small>
+                            {result.controller_range[0].toLocaleString()}–{result.controller_range[1].toLocaleString()} · {result.controller_range[1] - result.controller_range[0] + 1} values · {result.controller_duration_ms} ms
+                          </small>
+                          <small>
+                            {result.measured_controller_items_per_second.toLocaleString(undefined, { maximumFractionDigits: 0 })} benchmark items/s
+                          </small>
                         </div>
-                        <div>
-                          <span>Android contribution</span>
-                          <strong>{result.android_result.toLocaleString()}</strong>
-                          <small>{result.android_range[0].toLocaleString()}–{result.android_range[1].toLocaleString()} · {result.android_duration_ms} ms</small>
-                        </div>
+                        {result.android_contributions.map((contribution) => (
+                          <div key={contribution.device_id}>
+                            <span>Android · {contribution.device_id}</span>
+                            <strong>{contribution.result.toLocaleString()}</strong>
+                            <small>
+                              {contribution.range[0].toLocaleString()}–{contribution.range[1].toLocaleString()} · {contribution.range[1] - contribution.range[0] + 1} values · {contribution.duration_ms} ms
+                            </small>
+                            <small>
+                              {contribution.measured_items_per_second.toLocaleString(undefined, { maximumFractionDigits: 0 })} items/s (ADB included)
+                            </small>
+                          </div>
+                        ))}
                         <div>
                           <span>Measured total</span>
                           <strong>{result.total_duration_ms} ms</strong>
-                          <small>{comparativeLabel} vs local-only: {result.local_baseline_duration_ms} ms</small>
+                          <small>{comparativeLabel} vs local-only: {result.local_baseline_duration_ms} ms; includes setup, benchmarks, and validation</small>
                         </div>
                       </div>
                     </article>
@@ -641,6 +1029,29 @@ function App() {
                   {resources?.message ?? "No device telemetry requested"}
                 </div>
               </article>
+              <article className="summary-card">
+                <div className="card-label">CPU load average (1 min)</div>
+                <div className="card-value">
+                  {resources?.cpu_load_average_1m != null
+                    ? resources.cpu_load_average_1m.toFixed(2)
+                    : "Unknown"}
+                </div>
+                <div className="card-detail">Linux load average; not CPU utilization</div>
+              </article>
+              <article className="summary-card">
+                <div className="card-label">Available memory</div>
+                <div className="card-value">
+                  {resources?.available_memory_mb != null
+                    ? `${resources.available_memory_mb.toLocaleString()} MB`
+                    : "Unknown"}
+                </div>
+                <div className="card-detail">Android MemAvailable snapshot</div>
+              </article>
+              <article className="summary-card">
+                <div className="card-label">Thermal status</div>
+                <div className="card-value">{resources?.thermal_status ?? "Unknown"}</div>
+                <div className="card-detail">Reported by Android thermal service</div>
+              </article>
             </section>
 
             {data.devices.length === 0 ? (
@@ -685,6 +1096,12 @@ function App() {
                       <p className="panel-detail">
                         {device.id} · ADB {device.connection_state} · {device.compute_message}
                       </p>
+                      {device.capabilities && (
+                        <p className="panel-detail">
+                          Protocol {device.capabilities.protocol_version} · {device.capabilities.supported_operations.join(", ")}
+                          {device.capabilities.architecture && ` · ${device.capabilities.architecture}`}
+                        </p>
+                      )}
                     </div>
                     <span className={`connection-badge ${device.compute_supported ? "connected" : device.authorized ? "error" : "disconnected"}`}>
                       {device.compute_supported ? "Ready" : device.authorized ? "Unsupported" : device.connection_state}

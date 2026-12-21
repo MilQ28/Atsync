@@ -347,6 +347,21 @@ h2 {
   outline: none;
 }
 
+.task-form select[multiple] {
+  height: auto;
+  min-height: 72px;
+  padding: 6px 8px;
+}
+
+.worker-selection-hint {
+  color: var(--muted);
+  font-size: 9px;
+  font-weight: 400;
+  letter-spacing: 0;
+  line-height: 1.4;
+  text-transform: none;
+}
+
 .submit-task {
   height: 36px;
   padding: 0 14px;
@@ -357,6 +372,45 @@ h2 {
   font-size: 12px;
   font-weight: 700;
   cursor: pointer;
+}
+
+.task-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cancel-task {
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid #5b3638;
+  border-radius: 4px;
+  color: #e59b9b;
+  background: #261719;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.submit-task:disabled,
+.cancel-task:disabled {
+  cursor: wait;
+  opacity: 0.62;
+}
+
+.task-progress {
+  margin: 14px 0 0;
+  color: #a9c5b8;
+  font-size: 12px;
+}
+
+.task-progress.completed {
+  color: var(--accent);
+}
+
+.task-progress.failed,
+.task-progress.cancelled {
+  color: #e59b9b;
 }
 
 .task-row {
@@ -417,7 +471,7 @@ h2 {
 
 .contribution-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
 }
 
 .contribution-grid > div {
@@ -593,4 +647,75 @@ h2 {
   .spinner {
     animation-duration: 1.6s;
   }
+}
+
+.companion-desktop-panel {
+  min-height: 0;
+  margin-top: 18px;
+}
+
+.companion-desktop-intro {
+  max-width: 720px;
+  margin: 16px 0;
+}
+
+.companion-desktop-controls {
+  display: grid;
+  grid-template-columns: minmax(240px, 1fr) auto;
+  align-items: end;
+  gap: 12px;
+  max-width: 720px;
+}
+
+.companion-desktop-controls label {
+  display: grid;
+  gap: 7px;
+  color: #87939e;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.companion-desktop-controls select {
+  height: 36px;
+  width: 100%;
+  border: 1px solid #343b42;
+  border-radius: 4px;
+  color: #dce4e8;
+  background: #0e1115;
+  padding: 0 10px;
+}
+
+.companion-pairing-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  max-width: 720px;
+  margin-top: 18px;
+  padding: 16px;
+  border: 1px solid #29333a;
+  background: #0e1216;
+}
+
+.companion-pairing-code {
+  display: inline-block;
+  margin: 4px 0 9px;
+  color: var(--accent);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+}
+
+.companion-desktop-boundary {
+  max-width: 720px;
+  margin-top: 18px;
+  padding: 13px 15px;
+  border-left: 2px solid #58616a;
+  color: #89949d;
+  background: #0e1115;
+  font-size: 11px;
+  line-height: 1.55;
 }
