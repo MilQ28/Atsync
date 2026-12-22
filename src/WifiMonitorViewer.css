@@ -1,0 +1,306 @@
+.wifi-viewer-brand-mark {
+  display: grid;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  border: 1px solid #385347;
+  color: #79d5b1;
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.wifi-viewer-back {
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid #30363d;
+  color: #aab4bc;
+  background: #111419;
+  font-size: 11px;
+}
+
+.wifi-viewer-content {
+  display: grid;
+  gap: 14px;
+  width: min(100% - 36px, 620px);
+  margin: 0 auto;
+  padding: 32px 0 max(28px, env(safe-area-inset-bottom, 0px));
+}
+
+.wifi-viewer-content h1 {
+  margin: 0;
+  color: #f0f4f5;
+  font-size: clamp(24px, 7vw, 32px);
+  letter-spacing: -0.035em;
+}
+
+.wifi-viewer-content .companion-intro {
+  margin: 0 0 8px;
+}
+
+.wifi-viewer-panel {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid #2a3036;
+  background: rgba(17, 20, 25, 0.97);
+}
+
+.wifi-viewer-panel > label,
+.wifi-viewer-fingerprint > span {
+  color: #aab4bc;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.wifi-viewer-panel input:not([type="checkbox"]) {
+  min-height: 42px;
+  width: 100%;
+  border: 1px solid #3a424a;
+  border-radius: 3px;
+  outline: none;
+  padding: 0 10px;
+  color: #e8f0f1;
+  background: #0c0f12;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 14px;
+}
+
+.wifi-viewer-panel input:focus {
+  border-color: #79d5b1;
+}
+
+.wifi-viewer-address-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+
+.wifi-viewer-address-row button,
+.wifi-viewer-heading button,
+.wifi-viewer-primary {
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid #3e5f53;
+  border-radius: 3px;
+  color: #8ce0bb;
+  background: #172a23;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.wifi-viewer-primary {
+  width: 100%;
+}
+
+.wifi-viewer-address-row button:disabled,
+.wifi-viewer-heading button:disabled,
+.wifi-viewer-primary:disabled {
+  cursor: wait;
+  opacity: 0.55;
+}
+
+.wifi-viewer-fingerprint {
+  display: grid;
+  gap: 7px;
+  padding: 12px;
+  border: 1px solid #333b42;
+  background: #0c0f12;
+}
+
+.wifi-viewer-fingerprint code {
+  color: #e2ecef;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.7;
+  word-break: break-all;
+}
+
+.wifi-viewer-fingerprint small,
+.wifi-viewer-polling,
+.wifi-viewer-empty,
+.wifi-viewer-boundary {
+  margin: 0;
+  color: #8d98a5;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.wifi-viewer-confirm {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  color: #c4cdd3;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.wifi-viewer-confirm input {
+  margin: 1px 0 0;
+  accent-color: #79d5b1;
+}
+
+.wifi-viewer-code {
+  min-height: 54px !important;
+  text-align: center;
+  font-size: 23px !important;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+}
+
+.wifi-viewer-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #24282e;
+}
+
+.wifi-viewer-heading > div {
+  display: grid;
+  gap: 5px;
+}
+
+.wifi-viewer-heading span {
+  color: #84919b;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.wifi-viewer-heading strong {
+  color: #e8eff1;
+  font-size: 15px;
+}
+
+.wifi-viewer-heading small {
+  color: #8d98a5;
+  font-size: 10px;
+}
+
+.wifi-viewer-devices {
+  display: grid;
+  gap: 10px;
+}
+
+.wifi-viewer-device {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid #252b31;
+  background: #0d1013;
+}
+
+.wifi-viewer-device-title {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.wifi-viewer-device-title strong {
+  color: #dce5e8;
+  font-size: 12px;
+}
+
+.wifi-viewer-device-title span,
+.wifi-viewer-device code {
+  color: #87949e;
+  font-size: 10px;
+  overflow-wrap: anywhere;
+}
+
+.wifi-viewer-device dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.wifi-viewer-device dl div {
+  display: grid;
+  gap: 4px;
+  padding: 8px;
+  border: 1px solid #252b31;
+}
+
+.wifi-viewer-device dt {
+  color: #84919b;
+  font-size: 9px;
+  text-transform: uppercase;
+}
+
+.wifi-viewer-device dd {
+  margin: 0;
+  color: #dce5e8;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 11px;
+}
+
+.wifi-viewer-tasks {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wifi-viewer-tasks li {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid #252b31;
+  background: #0d1013;
+}
+
+.wifi-viewer-tasks li > div:first-child {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: #dce5e8;
+  font-size: 11px;
+}
+
+.wifi-viewer-tasks li > div:last-child {
+  display: grid;
+  gap: 4px;
+}
+
+.wifi-viewer-tasks progress {
+  width: 100%;
+  height: 4px;
+  accent-color: #79d5b1;
+}
+
+.wifi-viewer-tasks small {
+  color: #87949e;
+  font-size: 9px;
+}
+
+.wifi-viewer-message {
+  margin: 0;
+  color: #79d5b1;
+  font-size: 12px;
+}
+
+.wifi-viewer-message.error {
+  color: #d97c7c;
+}
+
+.wifi-viewer-boundary {
+  padding: 12px;
+  border: 1px solid #2a3036;
+  background: #111419;
+}
+
+@media (max-width: 420px) {
+  .wifi-viewer-content {
+    width: min(100% - 24px, 620px);
+  }
+
+  .wifi-viewer-address-row {
+    grid-template-columns: 1fr;
+  }
+}

@@ -67,17 +67,8 @@ button {
 .brand-mark {
   width: 28px;
   height: 28px;
-  display: grid;
-  place-items: center;
-  border: 1px solid #4f5a64;
   color: var(--accent);
-  font-size: 12px;
-  letter-spacing: 0;
-  transform: rotate(45deg);
-}
-
-.brand-mark::first-letter {
-  transform: rotate(-45deg);
+  flex: 0 0 auto;
 }
 
 .nav-list {
@@ -130,6 +121,13 @@ button {
   border-top: 1px solid var(--line);
   color: var(--muted);
   font-size: 12px;
+}
+
+.sidebar-device-icon {
+  width: 16px;
+  height: 16px;
+  color: #aab3bc;
+  flex: 0 0 auto;
 }
 
 .status-dot {
@@ -399,9 +397,52 @@ h2 {
 }
 
 .task-progress {
+  display: grid;
+  gap: 7px;
   margin: 14px 0 0;
   color: #a9c5b8;
   font-size: 12px;
+}
+
+.task-progress-heading,
+.task-history-progress {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.task-progress-heading strong,
+.task-history-progress span {
+  color: #dce4e8;
+  font-variant-numeric: tabular-nums;
+}
+
+.task-progress progress,
+.task-history-progress progress {
+  display: block;
+  width: 100%;
+  height: 6px;
+  border: 0;
+  border-radius: 0;
+  overflow: hidden;
+  appearance: none;
+  background: #222a2e;
+}
+
+.task-progress progress::-webkit-progress-bar,
+.task-history-progress progress::-webkit-progress-bar {
+  background: #222a2e;
+}
+
+.task-progress progress::-webkit-progress-value,
+.task-history-progress progress::-webkit-progress-value {
+  background: var(--accent);
+}
+
+.task-progress progress::-moz-progress-bar,
+.task-history-progress progress::-moz-progress-bar {
+  background: var(--accent);
 }
 
 .task-progress.completed {
@@ -419,7 +460,42 @@ h2 {
   align-items: center;
   justify-content: space-between;
   gap: 20px;
+  padding: 14px 0;
   border-bottom: 1px solid var(--line);
+}
+
+.task-history-heading {
+  padding-top: 18px;
+}
+
+.task-history-heading .eyebrow {
+  margin: 0;
+}
+
+.task-row-details {
+  flex: 1;
+  min-width: 0;
+}
+
+.task-history-progress {
+  max-width: 340px;
+  margin-top: 9px;
+}
+
+.task-history-progress progress {
+  flex: 1;
+}
+
+.task-history-progress span {
+  min-width: 34px;
+  font-size: 10px;
+  text-align: right;
+}
+
+.task-history-outcome {
+  max-width: 720px;
+  margin-top: 7px;
+  overflow-wrap: anywhere;
 }
 
 .task-result {
@@ -440,6 +516,23 @@ h2 {
   margin: 14px 0 0;
   color: #e69b9b;
   font-size: 12px;
+}
+
+.retry-task {
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid #3e5f53;
+  border-radius: 4px;
+  color: var(--accent);
+  background: transparent;
+  font-size: 11px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.retry-task:disabled {
+  cursor: wait;
+  opacity: 0.62;
 }
 
 .distributed-results {
@@ -586,8 +679,12 @@ h2 {
   place-items: center;
   border: 1px solid #3b454d;
   color: var(--accent);
-  font-family: "Cascadia Mono", Consolas, monospace;
-  font-weight: 700;
+  flex: 0 0 auto;
+}
+
+.device-icon svg {
+  width: 23px;
+  height: 23px;
 }
 
 .panel-title {
@@ -685,6 +782,31 @@ h2 {
   color: #dce4e8;
   background: #0e1115;
   padding: 0 10px;
+}
+
+.companion-install-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  max-width: 720px;
+  margin-top: 16px;
+  padding: 12px;
+  border: 1px solid #29333a;
+  background: #0e1216;
+}
+
+.companion-install-row .panel-detail {
+  min-width: 0;
+}
+
+.companion-install-row button {
+  flex: 0 0 auto;
+}
+
+.companion-install-help {
+  max-width: 720px;
+  margin-top: 10px;
 }
 
 .companion-pairing-status {

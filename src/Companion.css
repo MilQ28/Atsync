@@ -32,11 +32,8 @@
 .companion-mark {
   width: 26px;
   height: 26px;
-  display: grid;
-  place-items: center;
-  border: 1px solid #4f5a64;
   color: #79d5b1;
-  font-size: 11px;
+  flex: 0 0 auto;
 }
 
 .companion-state {
@@ -224,6 +221,50 @@
   border-color: #5b3638;
   color: #e59b9b;
   background: #261719;
+}
+
+.companion-compute-panel {
+  margin-top: 16px;
+}
+
+.companion-compute-form {
+  display: grid;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.companion-compute-form label {
+  color: #aab4bc;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.companion-compute-form input,
+.companion-compute-form select {
+  min-height: 42px;
+  padding: 0 10px;
+  border: 1px solid #3a424a;
+  border-radius: 4px;
+  color: #e8f0f1;
+  background: #0c0f12;
+  font: inherit;
+}
+
+.companion-compute-form button {
+  min-height: 44px;
+  border: 1px solid #3e5f53;
+  border-radius: 4px;
+  color: #8ce0bb;
+  background: #172a23;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.companion-compute-form button:disabled {
+  cursor: wait;
+  opacity: 0.55;
 }
 
 .companion-boundary {

@@ -95,10 +95,18 @@ tests proving complete, non-overlapping partitions and correct aggregation.
 - Collect supported CPU capacity/load, memory availability, battery, thermal
   state, architecture, and transport latency, with platform-specific capability
   reporting and bounded polling.
-- **Partially implemented in the workspace:** on-demand Android telemetry reads
-  one-minute Linux load average, `MemAvailable`, battery level, and the Android
-  thermal-service status when available. It is not yet polled periodically,
-  does not measure CPU utilization, and does not influence scheduling.
+- **Partially implemented in the workspace:** the Monitor view polls battery
+  level/temperature/health/charging source, system wake state, one-minute Linux
+  load average, `MemAvailable`, and Android thermal-service status at a
+  user-selected 5/10/30-second interval while open. It keeps a short in-memory
+  sample history and shows advisory warnings. It does not measure CPU
+  utilization, persist samples, or influence scheduling. A bounded single-core
+  CPU loop test is available in the Monitor view: it requires explicit
+  confirmation and conservative battery/thermal/memory preflight, supports
+  5/10/15-second limits and cancellation, and stops on unsafe or unavailable
+  telemetry. It reports measured CPU frequency, battery temperature, and loop
+  throughput where exposed. Thresholds are fixed; this is not a sustained
+  stress test or calibrated benchmark.
 - Benchmark the same ATSYNC workload locally and on each worker; expose
   throughput, contribution, transfer/startup overhead, total wall time, and
   local baseline in the UI.
@@ -146,24 +154,42 @@ failure without silently losing or accepting results.
 **Depends on:** explicit pairing, revocation, secure session transport, and
 clear user consent on both devices.
 
-- **Partially implemented in the workspace:** a 1.1.0 Android arm64 debug APK
+- **Partially implemented in the workspace:** the Android arm64 debug companion
   pairs over USB/ADB using a short-lived code, a random in-memory bearer token,
-  and a loopback-only desktop HTTP service. It exposes read-only laptop name
-  and session status and supports revocation. This is HTTP over the ADB USB
-  route, not end-to-end TLS. Pairing, status refresh, and revocation have been
-  tested on one physical Android phone; the desktop pairing panel and other
-  Android models still need verification.
+  and a loopback-only desktop HTTP service. It reports laptop status and can
+  request the fixed bounded prime-count and sum-of-squares tasks on the paired
+  phone, including cancellation. The remote task-control changes still need
+  hardware verification. This is HTTP over the ADB USB route, not end-to-end
+  TLS. Pairing, status refresh, and revocation were tested on one physical
+  Android phone; the desktop pairing panel and other Android models still
+  need verification.
 - Build and distribute a signed production companion. USB detection may offer
   installation but must not install or launch it without an explicit user
   action.
 - Bind persistent identity to both devices, store long-lived keys only in
   OS-protected storage, and test reconnect, expiry, restart, and revocation.
-- Add task controls only after defining their narrow authorization contract.
-  Add screen streaming and input only behind visible, user-started sessions
-  and required OS permissions.
-- Do not expose an unauthenticated shell or arbitrary command endpoint. A
-  terminal requires an authenticated paired session, visible target identity,
-  explicit user initiation, and local audit history.
+- Expand task controls only with bounded, versioned operations and explicit
+  authorization; do not turn worker APIs into general shell access.
+- **Planned, not implemented:** add a distinct read-only Wi-Fi monitor for a
+  third ATSYNC Android companion. It should poll a bounded snapshot of selected
+  device telemetry and controller task summaries. Keep the existing USB API
+  loopback-only; do not expose its compute-control routes over Wi-Fi. The
+  service must bind only to a user-selected private interface and require
+  TLS identity verification before pairing credentials are sent. The MVP
+  design uses an ephemeral in-memory certificate, manual SHA-256 fingerprint
+  comparison, and in-memory viewer pins/tokens; restart requires fresh
+  pairing. Local-network availability alone is not trust. The endpoint,
+  interface-selection UI, rate limits, and authorization tests are not
+  implemented yet.
+- **Implemented in the workspace:** a user-started desktop Screen view launches
+  scrcpy for one selected authorized phone in its own visible window, with
+  explicit start/stop and remote input. The external scrcpy dependency and
+  desktop UI need broader validation; this is not exposed through the companion
+  API.
+- Do not expose an unauthenticated remote shell or arbitrary command endpoint.
+  The desktop-only local terminal is implemented; any future remote terminal
+  requires an authenticated paired session, visible target identity, explicit
+  user initiation, and local audit history.
 - Respect Android's accessibility and screen-capture consent. Do not promise
   unrestricted phone control; root, unlock, and flashing stay in a distinct,
   device-specific opt-in flow.

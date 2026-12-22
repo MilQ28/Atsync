@@ -1,0 +1,214 @@
+.wifi-monitor-panel {
+  display: grid;
+  gap: 20px;
+}
+
+.wifi-monitor-panel h2 {
+  margin: 0;
+  color: #edf2f4;
+  font-size: 19px;
+}
+
+.wifi-monitor-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.wifi-monitor-state > span {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #707b85;
+}
+
+.wifi-monitor-state.online > span {
+  background: var(--accent);
+  box-shadow: 0 0 10px rgba(121, 213, 177, 0.45);
+}
+
+.wifi-monitor-description,
+.wifi-monitor-hint {
+  max-width: 760px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.wifi-monitor-start {
+  display: grid;
+  grid-template-columns: minmax(240px, 1fr) auto;
+  align-items: end;
+  gap: 10px;
+  max-width: 760px;
+}
+
+.wifi-monitor-devices {
+  display: grid;
+  grid-column: 1 / -1;
+  gap: 8px;
+  margin: 0 0 4px;
+  padding: 12px;
+  border: 1px solid #30363d;
+}
+
+.wifi-monitor-devices legend {
+  padding: 0 5px;
+  color: #aab4bc;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.wifi-monitor-devices label {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: #d3dce2;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.wifi-monitor-devices input {
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+}
+
+.wifi-monitor-start label {
+  grid-column: 1 / -1;
+  color: #aab4bc;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.wifi-monitor-start select {
+  min-height: 40px;
+  border: 1px solid #30363d;
+  border-radius: 4px;
+  padding: 0 10px;
+  color: #dce5e8;
+  background: #0c0f12;
+}
+
+.wifi-monitor-start .primary-button,
+.wifi-monitor-pairing button,
+.wifi-monitor-stop {
+  min-height: 40px;
+  padding: 0 13px;
+  border: 1px solid #385347;
+  border-radius: 4px;
+  color: #90e2bc;
+  background: #172a23;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.wifi-monitor-pairing button:disabled,
+.wifi-monitor-start button:disabled,
+.wifi-monitor-stop:disabled {
+  cursor: wait;
+  opacity: 0.55;
+}
+
+.wifi-monitor-offer {
+  display: grid;
+  gap: 16px;
+  max-width: 760px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  background: #0c0f12;
+}
+
+.wifi-monitor-shared-count {
+  margin: 0;
+  color: #d3dce2;
+  font-size: 11px;
+}
+
+.wifi-monitor-address,
+.wifi-monitor-pairing,
+.wifi-monitor-fingerprint {
+  display: grid;
+  gap: 7px;
+}
+
+.wifi-monitor-address span,
+.wifi-monitor-pairing span,
+.wifi-monitor-fingerprint span {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.wifi-monitor-address strong,
+.wifi-monitor-code,
+.wifi-monitor-fingerprint code {
+  color: #e4ecef;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.wifi-monitor-pairing {
+  grid-template-columns: 1fr auto;
+  align-items: end;
+  padding: 14px 0;
+  border-block: 1px solid var(--line);
+}
+
+.wifi-monitor-code {
+  display: inline-block;
+  margin-top: 5px;
+  color: var(--accent);
+  font-size: 25px;
+  letter-spacing: 0.18em;
+}
+
+.wifi-monitor-fingerprint code {
+  color: #cad3d9;
+  font-size: 11px;
+  line-height: 1.7;
+  word-break: break-all;
+}
+
+.wifi-monitor-stop {
+  justify-self: start;
+  border-color: #513637;
+  color: #e79a9a;
+  background: #291a1b;
+}
+
+.wifi-monitor-message {
+  margin: 0;
+  color: var(--accent);
+  font-size: 12px;
+}
+
+.wifi-monitor-message.error {
+  color: var(--danger);
+}
+
+@media (max-width: 780px) {
+  .wifi-monitor-start {
+    grid-template-columns: 1fr;
+  }
+
+  .wifi-monitor-start label {
+    grid-column: auto;
+  }
+
+  .wifi-monitor-pairing {
+    grid-template-columns: 1fr;
+    align-items: start;
+  }
+}

@@ -1,4 +1,6 @@
 use serde::{Deserialize, Serialize};
+#[cfg(not(target_os = "android"))]
+use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, HashSet},
     io::Write,
@@ -10,9 +12,27 @@ use std::{
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
-use tauri::Emitter;
+#[cfg(not(target_os = "android"))]
+use std::{fs::File, io::Read, path::Path};
+use tauri::{Emitter, Manager};
 
 mod companion;
+#[cfg(not(target_os = "android"))]
+mod file_transfer;
+#[cfg(not(target_os = "android"))]
+mod screen_control;
+#[cfg(not(target_os = "android"))]
+mod storage;
+#[cfg(not(target_os = "android"))]
+mod terminal;
+#[cfg(not(target_os = "android"))]
+mod throttling_lab;
+#[cfg(not(target_os = "android"))]
+mod wifi_monitor;
+#[cfg(target_os = "android")]
+mod wifi_monitor_client;
+#[cfg(not(target_os = "android"))]
+use storage::AppDatabase;
 
 #[derive(Debug, PartialEq, Serialize)]
 struct ControllerStatus {
@@ -34,6 +54,8 @@ struct AndroidDevice {
     compute_supported: bool,
     compute_message: String,
     capabilities: Option<AndroidWorkerCapabilities>,
+    first_seen_ms: Option<u64>,
+    last_seen_ms: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -55,20 +77,24 @@ struct WorkerSnapshot {
     worker_id: String,
     device_id: String,
     protocol_version: String,
-    status: &'static str,
+    status: String,
     registered_at_ms: u64,
     last_seen_at_ms: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
-struct DeviceResources {
-    device_id: String,
-    battery_percent: Option<u32>,
-    cpu_load_average_1m: Option<f64>,
-    available_memory_mb: Option<u64>,
-    thermal_status: Option<String>,
-    status: &'static str,
-    message: String,
+pub(crate) struct DeviceResources {
+    pub(crate) device_id: String,
+    pub(crate) battery_percent: Option<u32>,
+    pub(crate) battery_temperature_celsius: Option<f64>,
+    pub(crate) charging_source: Option<String>,
+    pub(crate) battery_health: Option<String>,
+    pub(crate) display_wake_state: Option<String>,
+    pub(crate) cpu_load_average_1m: Option<f64>,
+    pub(crate) available_memory_mb: Option<u64>,
+    pub(crate) thermal_status: Option<String>,
+    pub(crate) status: &'static str,
+    pub(crate) message: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -88,15 +114,38 @@ struct DeviceDetails {
     firmware_search_url: String,
 }
 
-#[derive(Default)]
-struct WorkerRegistry {
-    workers: Mutex<HashMap<String, WorkerSnapshot>>,
+#[derive(Clone, Debug, PartialEq, Serialize)]
+struct CompanionInstallStatus {
+    installed: bool,
 }
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+struct CompanionApkInfo {
+    package_id: String,
+    version_code: Option<String>,
+    version_name: Option<String>,
+    file_name: String,
+    sha256: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+struct CompanionInstallResult {
+    package_id: String,
+    launched: bool,
+    launch_error: Option<String>,
+}
+
+#[cfg(not(target_os = "android"))]
+const ATSYNC_ANDROID_PACKAGE: &str = "com.atsync.desktop";
+#[cfg(not(target_os = "android"))]
+const MAX_COMPANION_APK_BYTES: u64 = 512 * 1024 * 1024;
 
 #[derive(Clone, Debug, Deserialize)]
 struct TaskSubmission {
     operation: String,
     input: u64,
+    mode: String,
+    device_ids: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -104,14 +153,57 @@ struct TaskSnapshot {
     task_id: String,
     operation: String,
     input: u64,
-    status: &'static str,
+    mode: String,
+    device_ids: Vec<String>,
+    status: String,
+    progress_percent: u8,
+    progress_stage: Option<String>,
     result: Option<String>,
     error: Option<String>,
+    created_at_ms: u64,
+    updated_at_ms: u64,
+    retry_of: Option<String>,
 }
 
 #[derive(Default)]
-struct TaskRegistry {
-    tasks: Mutex<HashMap<String, TaskSnapshot>>,
+struct TaskRuntime {
+    cancellations: Mutex<HashMap<String, Arc<AtomicBool>>>,
+}
+
+impl TaskRuntime {
+    fn begin(&self, task_id: &str) -> Result<Arc<AtomicBool>, String> {
+        let mut cancellations = self
+            .cancellations
+            .lock()
+            .map_err(|_| "Task runtime lock is unavailable.".to_string())?;
+        if cancellations.contains_key(task_id) {
+            return Err("Task is already running.".to_string());
+        }
+        let cancellation = Arc::new(AtomicBool::new(false));
+        cancellations.insert(task_id.to_string(), Arc::clone(&cancellation));
+        Ok(cancellation)
+    }
+
+    fn cancel(&self, task_id: &str) -> Result<(), String> {
+        let cancellations = self
+            .cancellations
+            .lock()
+            .map_err(|_| "Task runtime lock is unavailable.".to_string())?;
+        let cancellation = cancellations
+            .get(task_id)
+            .ok_or_else(|| "No active local task has that identifier.".to_string())?;
+        cancellation.store(true, Ordering::Relaxed);
+        Ok(())
+    }
+
+    fn finish(&self, task_id: &str) -> Result<(), String> {
+        let mut cancellations = self
+            .cancellations
+            .lock()
+            .map_err(|_| "Task runtime lock is unavailable.".to_string())?;
+        cancellations.remove(task_id);
+        Ok(())
+    }
 }
 
 #[derive(Default)]
@@ -145,6 +237,9 @@ impl ComputeTaskRegistry {
             .map_err(|_| "Compute task registry lock is unavailable.".to_string())?;
         if tasks.contains_key(task_id) {
             return Err("Distributed task identifier is already active.".to_string());
+        }
+        if !tasks.is_empty() {
+            return Err("Another distributed task is already active.".to_string());
         }
         let cancellation = Arc::new(AtomicBool::new(false));
         tasks.insert(
@@ -218,6 +313,7 @@ struct DistributedTaskProgress {
     task_id: String,
     stage: String,
     message: String,
+    percent: u8,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -296,15 +392,35 @@ case "$operation" in
 esac
 "#;
 
+#[cfg(test)]
 fn sum_squares_range_with_cancellation(
     start: u64,
     end: u64,
     cancellation: &AtomicBool,
 ) -> Result<u64, String> {
+    sum_squares_range_with_progress(start, end, cancellation, |_| Ok(()))
+}
+
+fn sum_squares_range_with_progress<F>(
+    start: u64,
+    end: u64,
+    cancellation: &AtomicBool,
+    mut report_progress: F,
+) -> Result<u64, String>
+where
+    F: FnMut(u64) -> Result<(), String>,
+{
+    if end < start {
+        return Ok(0);
+    }
+
+    let total_items = end - start + 1;
+    let report_interval = (total_items / 100).max(1);
     let mut total = 0_u64;
+    let mut completed_items = 0_u64;
     for value in start..=end {
         if cancellation.load(Ordering::Relaxed) {
-            return Err("Distributed task cancelled by user.".to_string());
+            return Err("Task cancelled by user.".to_string());
         }
         let square = value
             .checked_mul(value)
@@ -312,6 +428,10 @@ fn sum_squares_range_with_cancellation(
         total = total
             .checked_add(square)
             .ok_or_else(|| "Sum-of-squares result overflowed.".to_string())?;
+        completed_items += 1;
+        if completed_items.is_multiple_of(report_interval) || completed_items == total_items {
+            report_progress(completed_items)?;
+        }
     }
     Ok(total)
 }
@@ -322,45 +442,82 @@ fn distributed_range_with_cancellation(
     end: u64,
     cancellation: &AtomicBool,
 ) -> Result<u64, String> {
+    distributed_range_with_progress(operation, start, end, cancellation, |_| Ok(()))
+}
+
+fn distributed_range_with_progress<F>(
+    operation: DistributedOperation,
+    start: u64,
+    end: u64,
+    cancellation: &AtomicBool,
+    report_progress: F,
+) -> Result<u64, String>
+where
+    F: FnMut(u64) -> Result<(), String>,
+{
     match operation {
         DistributedOperation::PrimeCount => {
-            prime_count_range_with_cancellation(start, end, cancellation)
+            prime_count_range_with_progress(start, end, cancellation, report_progress)
         }
         DistributedOperation::SumSquares => {
-            sum_squares_range_with_cancellation(start, end, cancellation)
+            sum_squares_range_with_progress(start, end, cancellation, report_progress)
         }
     }
 }
 
+#[cfg(test)]
 fn prime_count_range_with_cancellation(
     start: u64,
     end: u64,
     cancellation: &AtomicBool,
 ) -> Result<u64, String> {
+    prime_count_range_with_progress(start, end, cancellation, |_| Ok(()))
+}
+
+fn prime_count_range_with_progress<F>(
+    start: u64,
+    end: u64,
+    cancellation: &AtomicBool,
+    mut report_progress: F,
+) -> Result<u64, String>
+where
+    F: FnMut(u64) -> Result<(), String>,
+{
+    if end < start {
+        return Ok(0);
+    }
+
+    let total_items = end - start + 1;
+    let report_interval = (total_items / 100).max(1);
     let mut prime_count = 0;
+    let mut completed_items = 0_u64;
     for candidate in start..=end {
         if cancellation.load(Ordering::Relaxed) {
-            return Err("Distributed task cancelled by user.".to_string());
+            return Err("Task cancelled by user.".to_string());
         }
-        if candidate < 2 {
-            continue;
-        }
-        let mut divisor = 2_u64;
-        let mut is_prime = true;
-        while divisor <= candidate / divisor {
-            if candidate % divisor == 0 {
-                is_prime = false;
-                break;
+        if candidate >= 2 {
+            let mut divisor = 2_u64;
+            let mut is_prime = true;
+            while divisor <= candidate / divisor {
+                if candidate % divisor == 0 {
+                    is_prime = false;
+                    break;
+                }
+                divisor += 1;
             }
-            divisor += 1;
+            if is_prime {
+                prime_count += 1;
+            }
         }
-        if is_prime {
-            prime_count += 1;
+        completed_items += 1;
+        if completed_items.is_multiple_of(report_interval) || completed_items == total_items {
+            report_progress(completed_items)?;
         }
     }
     Ok(prime_count)
 }
 
+#[cfg(test)]
 fn fibonacci(value: u64) -> Result<u64, String> {
     if value > 93 {
         return Err("fibonacci input must be at most 93".to_string());
@@ -377,6 +534,7 @@ fn fibonacci(value: u64) -> Result<u64, String> {
     Ok(previous)
 }
 
+#[cfg(test)]
 fn prime_count(limit: u64) -> Result<u64, String> {
     if limit > 1_000_000 {
         return Err("prime-count input must be at most 1000000".to_string());
@@ -402,6 +560,7 @@ fn prime_count(limit: u64) -> Result<u64, String> {
     Ok(count)
 }
 
+#[cfg(test)]
 fn sum_squares(limit: u64) -> Result<u64, String> {
     if limit > 1_000_000 {
         return Err("sum-squares input must be at most 1000000".to_string());
@@ -417,6 +576,72 @@ fn sum_squares(limit: u64) -> Result<u64, String> {
     })
 }
 
+fn progress_percent(completed: u64, total: u64) -> u8 {
+    if total == 0 {
+        return 100;
+    }
+    ((u128::from(completed.min(total)) * 100) / u128::from(total)) as u8
+}
+
+fn compute_local_task<F>(
+    task: &TaskSnapshot,
+    cancellation: &AtomicBool,
+    mut report_progress: F,
+) -> Result<String, String>
+where
+    F: FnMut(u8) -> Result<(), String>,
+{
+    if cancellation.load(Ordering::Relaxed) {
+        return Err("Task cancelled by user.".to_string());
+    }
+    report_progress(0)?;
+
+    let result = match task.operation.as_str() {
+        "fibonacci" => {
+            if task.input > 93 {
+                return Err("fibonacci input must be at most 93".to_string());
+            }
+            let mut previous = 0_u64;
+            let mut current = 1_u64;
+            for index in 0..task.input {
+                if cancellation.load(Ordering::Relaxed) {
+                    return Err("Task cancelled by user.".to_string());
+                }
+                let next = previous
+                    .checked_add(current)
+                    .ok_or_else(|| "fibonacci result overflowed".to_string())?;
+                previous = current;
+                current = next;
+                report_progress(progress_percent(index + 1, task.input))?;
+            }
+            previous
+        }
+        "prime-count" => {
+            if task.input > 1_000_000 {
+                return Err("prime-count input must be at most 1000000".to_string());
+            }
+            prime_count_range_with_progress(2, task.input, cancellation, |completed| {
+                report_progress(progress_percent(completed, task.input.saturating_sub(1)))
+            })?
+        }
+        "sum-squares" => {
+            if task.input > 1_000_000 {
+                return Err("sum-squares input must be at most 1000000".to_string());
+            }
+            sum_squares_range_with_progress(1, task.input, cancellation, |completed| {
+                report_progress(progress_percent(completed, task.input))
+            })?
+        }
+        _ => return Err("unsupported task operation".to_string()),
+    };
+
+    if cancellation.load(Ordering::Relaxed) {
+        return Err("Task cancelled by user.".to_string());
+    }
+    report_progress(100)?;
+    Ok(result.to_string())
+}
+
 fn unix_time_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -425,126 +650,72 @@ fn unix_time_ms() -> u64 {
         })
 }
 
-impl WorkerRegistry {
-    fn register(&self, registration: WorkerRegistration) -> Result<WorkerSnapshot, String> {
-        if registration.worker_id.trim().is_empty() {
-            return Err("worker_id is required".to_string());
-        }
-        if registration.device_id.trim().is_empty() {
-            return Err("device_id is required".to_string());
-        }
-        if registration.protocol_version != "1.0" {
-            return Err("unsupported worker protocol version".to_string());
-        }
+static NEXT_TASK_SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-        let now = unix_time_ms();
-        let worker = WorkerSnapshot {
-            worker_id: registration.worker_id.trim().to_string(),
-            device_id: registration.device_id.trim().to_string(),
-            protocol_version: registration.protocol_version,
-            status: "online",
-            registered_at_ms: now,
-            last_seen_at_ms: now,
-        };
-        let mut workers = self
-            .workers
-            .lock()
-            .map_err(|_| "worker registry lock is unavailable".to_string())?;
-        workers.insert(worker.worker_id.clone(), worker.clone());
-        Ok(worker)
-    }
-
-    fn heartbeat(&self, worker_id: &str) -> Result<WorkerSnapshot, String> {
-        let mut workers = self
-            .workers
-            .lock()
-            .map_err(|_| "worker registry lock is unavailable".to_string())?;
-        let worker = workers
-            .get_mut(worker_id)
-            .ok_or_else(|| "worker is not registered".to_string())?;
-        worker.last_seen_at_ms = unix_time_ms();
-        worker.status = "online";
-        Ok(worker.clone())
-    }
-
-    fn list(&self) -> Result<Vec<WorkerSnapshot>, String> {
-        let workers = self
-            .workers
-            .lock()
-            .map_err(|_| "worker registry lock is unavailable".to_string())?;
-        let mut snapshots: Vec<WorkerSnapshot> = workers.values().cloned().collect();
-        snapshots.sort_by(|left, right| left.worker_id.cmp(&right.worker_id));
-        Ok(snapshots)
-    }
+fn next_task_id() -> String {
+    let sequence = NEXT_TASK_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    format!("task-{}-{}-{sequence}", unix_time_ms(), std::process::id())
 }
 
-impl TaskRegistry {
-    fn submit(&self, submission: TaskSubmission) -> Result<TaskSnapshot, String> {
-        if submission.operation != "fibonacci"
-            && submission.operation != "prime-count"
-            && submission.operation != "sum-squares"
-        {
-            return Err("unsupported task operation".to_string());
+fn create_task_snapshot(submission: TaskSubmission) -> Result<TaskSnapshot, String> {
+    if !matches!(
+        submission.operation.as_str(),
+        "fibonacci" | "prime-count" | "sum-squares"
+    ) {
+        return Err("unsupported task operation".to_string());
+    }
+    if !matches!(submission.mode.as_str(), "local" | "distributed") {
+        return Err("unsupported task execution mode".to_string());
+    }
+    match (submission.mode.as_str(), submission.operation.as_str()) {
+        ("local", "fibonacci") if submission.input <= 93 => {}
+        ("local", "fibonacci") => {
+            return Err("fibonacci input must be at most 93".to_string());
         }
-
-        let mut tasks = self
-            .tasks
-            .lock()
-            .map_err(|_| "task registry lock is unavailable".to_string())?;
-        let task_id = format!("task-{:04}", tasks.len() + 1);
-        let task = TaskSnapshot {
-            task_id: task_id.clone(),
-            operation: submission.operation,
-            input: submission.input,
-            status: "queued",
-            result: None,
-            error: None,
-        };
-        tasks.insert(task_id, task.clone());
-        Ok(task)
-    }
-
-    fn execute(&self, task_id: &str) -> Result<TaskSnapshot, String> {
-        let mut tasks = self
-            .tasks
-            .lock()
-            .map_err(|_| "task registry lock is unavailable".to_string())?;
-        let task = tasks
-            .get_mut(task_id)
-            .ok_or_else(|| "task is not registered".to_string())?;
-        task.status = "running";
-
-        let result = match task.operation.as_str() {
-            "fibonacci" => fibonacci(task.input).map(|value| value.to_string()),
-            "prime-count" => prime_count(task.input).map(|value| value.to_string()),
-            "sum-squares" => sum_squares(task.input).map(|value| value.to_string()),
-            _ => Err("unsupported task operation".to_string()),
-        };
-
-        match result {
-            Ok(value) => {
-                task.status = "completed";
-                task.result = Some(value);
-                task.error = None;
-            }
-            Err(error) => {
-                task.status = "failed";
-                task.result = None;
-                task.error = Some(error);
-            }
+        ("local", "prime-count" | "sum-squares") if submission.input <= 1_000_000 => {}
+        ("local", "prime-count") => {
+            return Err("prime-count input must be at most 1000000".to_string());
         }
-        Ok(task.clone())
+        ("local", "sum-squares") => {
+            return Err("sum-squares input must be at most 1000000".to_string());
+        }
+        ("distributed", "prime-count" | "sum-squares")
+            if (100..=100_000).contains(&submission.input) => {}
+        ("distributed", _) => {
+            return Err("Distributed tasks require an input from 100 to 100000.".to_string());
+        }
+        _ => return Err("Fibonacci is available only in controller mode.".to_string()),
     }
 
-    fn list(&self) -> Result<Vec<TaskSnapshot>, String> {
-        let tasks = self
-            .tasks
-            .lock()
-            .map_err(|_| "task registry lock is unavailable".to_string())?;
-        let mut snapshots: Vec<TaskSnapshot> = tasks.values().cloned().collect();
-        snapshots.sort_by(|left, right| left.task_id.cmp(&right.task_id));
-        Ok(snapshots)
-    }
+    let device_ids = if submission.mode == "distributed" {
+        let normalized = normalize_device_ids(submission.device_ids)?;
+        if normalized.is_empty() {
+            return Err("Select at least one Android worker.".to_string());
+        }
+        normalized
+    } else {
+        if !submission.device_ids.is_empty() {
+            return Err("Local tasks cannot include Android workers.".to_string());
+        }
+        Vec::new()
+    };
+
+    let now = unix_time_ms();
+    Ok(TaskSnapshot {
+        task_id: next_task_id(),
+        operation: submission.operation,
+        input: submission.input,
+        mode: submission.mode,
+        device_ids,
+        status: "queued".to_string(),
+        progress_percent: 0,
+        progress_stage: Some("queued".to_string()),
+        result: None,
+        error: None,
+        created_at_ms: now,
+        updated_at_ms: now,
+        retry_of: None,
+    })
 }
 
 fn parse_devices(output: &str) -> Vec<AndroidDevice> {
@@ -581,12 +752,14 @@ fn parse_devices(output: &str) -> Vec<AndroidDevice> {
                     "Authorize this device in the Android USB debugging prompt.".to_string()
                 },
                 capabilities: None,
+                first_seen_ms: None,
+                last_seen_ms: None,
             })
         })
         .collect()
 }
 
-fn adb_connected_devices() -> Result<Vec<AndroidDevice>, String> {
+pub(crate) fn adb_connected_devices() -> Result<Vec<AndroidDevice>, String> {
     let output = Command::new("adb")
         .args(["devices", "-l"])
         .output()
@@ -670,7 +843,7 @@ fn probe_android_worker(device_id: &str) -> Result<AndroidWorkerCapabilities, St
     parse_android_worker_capabilities(&output)
 }
 
-fn validate_device_id(device_id: &str) -> Result<(), String> {
+pub(crate) fn validate_device_id(device_id: &str) -> Result<(), String> {
     if device_id.is_empty()
         || !device_id
             .bytes()
@@ -721,7 +894,7 @@ fn run_android_worker_script_with_cancellation(
     cancellation: Option<&AtomicBool>,
 ) -> Result<(String, u64), String> {
     if cancellation.is_some_and(|token| token.load(Ordering::Relaxed)) {
-        return Err("Distributed task cancelled by user.".to_string());
+        return Err("Task cancelled by user.".to_string());
     }
     validate_device_id(device_id)?;
     if arguments.is_empty()
@@ -750,7 +923,7 @@ fn run_android_worker_script_with_cancellation(
     if cancellation.is_some_and(|token| token.load(Ordering::Relaxed)) {
         let _ = child.kill();
         let _ = child.wait();
-        return Err("Distributed task cancelled by user.".to_string());
+        return Err("Task cancelled by user.".to_string());
     }
 
     if let Some(mut stdin) = child.stdin.take()
@@ -767,7 +940,7 @@ fn run_android_worker_script_with_cancellation(
             Ok(None) if cancellation.is_some_and(|token| token.load(Ordering::Relaxed)) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err("Distributed task cancelled by user.".to_string());
+                return Err("Task cancelled by user.".to_string());
             }
             Ok(None) if started.elapsed() < timeout => thread::sleep(Duration::from_millis(20)),
             Ok(None) => {
@@ -891,6 +1064,93 @@ fn parse_battery(output: &str) -> Option<u32> {
     })
 }
 
+fn parse_battery_temperature_celsius(output: &str) -> Option<f64> {
+    let tenths_celsius = output.lines().find_map(|line| {
+        let (key, value) = line.split_once(':')?;
+        (key.trim() == "temperature")
+            .then(|| value.trim().parse::<u32>().ok())
+            .flatten()
+    })?;
+    (tenths_celsius <= 1000).then_some(f64::from(tenths_celsius) / 10.0)
+}
+
+fn parse_battery_charging_source(output: &str) -> Option<&'static str> {
+    for (field, source) in [
+        ("AC powered", "AC"),
+        ("USB powered", "USB"),
+        ("Wireless powered", "Wireless"),
+        ("Dock powered", "Dock"),
+    ] {
+        if output.lines().any(|line| {
+            line.split_once(':')
+                .is_some_and(|(key, value)| key.trim() == field && value.trim() == "true")
+        }) {
+            return Some(source);
+        }
+    }
+
+    let has_powered_state = output.lines().any(|line| {
+        [
+            "AC powered",
+            "USB powered",
+            "Wireless powered",
+            "Dock powered",
+        ]
+        .iter()
+        .any(|field| {
+            line.split_once(':')
+                .is_some_and(|(key, value)| key.trim() == *field && value.trim() == "false")
+        })
+    });
+    if has_powered_state {
+        return Some("Not charging");
+    }
+
+    output.lines().find_map(|line| {
+        let (key, value) = line.split_once(':')?;
+        if key.trim() != "status" {
+            return None;
+        }
+        match value.trim().parse::<u32>().ok()? {
+            2 => Some("Charging"),
+            3 => Some("Discharging"),
+            4 => Some("Not charging"),
+            5 => Some("Full"),
+            _ => None,
+        }
+    })
+}
+
+fn parse_battery_health(output: &str) -> Option<&'static str> {
+    output.lines().find_map(|line| {
+        let (key, value) = line.split_once(':')?;
+        if key.trim() != "health" {
+            return None;
+        }
+        match value.trim().parse::<u32>().ok()? {
+            1 => Some("Unknown"),
+            2 => Some("Good"),
+            3 => Some("Overheat"),
+            4 => Some("Dead"),
+            5 => Some("Over voltage"),
+            6 => Some("Failure"),
+            7 => Some("Cold"),
+            _ => None,
+        }
+    })
+}
+
+fn parse_display_wake_state(output: &str) -> Option<&'static str> {
+    output.lines().find_map(|line| {
+        let (_, value) = line.split_once("mWakefulness=")?;
+        match value.trim() {
+            "Awake" => Some("Awake"),
+            "Asleep" => Some("Asleep"),
+            _ => None,
+        }
+    })
+}
+
 fn parse_cpu_load_average(output: &str) -> Option<f64> {
     let load = output
         .lines()
@@ -995,6 +1255,22 @@ fn infer_bootloader_lock(
     None
 }
 
+#[cfg(not(target_os = "android"))]
+#[tauri::command]
+async fn get_controller_status(
+    database: tauri::State<'_, AppDatabase>,
+) -> Result<ControllerStatus, String> {
+    let database = database.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut status = get_controller_status_blocking();
+        status.devices = database.record_devices(status.devices, unix_time_ms())?;
+        Ok(status)
+    })
+    .await
+    .map_err(|_| "Device discovery worker stopped unexpectedly.".to_string())?
+}
+
+#[cfg(target_os = "android")]
 #[tauri::command]
 async fn get_controller_status() -> ControllerStatus {
     tauri::async_runtime::spawn_blocking(get_controller_status_blocking)
@@ -1099,6 +1375,30 @@ fn get_controller_status_blocking() -> ControllerStatus {
     }
 }
 
+fn create_worker_snapshot(registration: WorkerRegistration) -> Result<WorkerSnapshot, String> {
+    let worker_id = registration.worker_id.trim();
+    let device_id = registration.device_id.trim();
+    if worker_id.is_empty() {
+        return Err("worker_id is required".to_string());
+    }
+    if device_id.is_empty() {
+        return Err("device_id is required".to_string());
+    }
+    if registration.protocol_version != "1.0" {
+        return Err("unsupported worker protocol version".to_string());
+    }
+
+    let now = unix_time_ms();
+    Ok(WorkerSnapshot {
+        worker_id: worker_id.to_string(),
+        device_id: device_id.to_string(),
+        protocol_version: registration.protocol_version,
+        status: "online".to_string(),
+        registered_at_ms: now,
+        last_seen_at_ms: now,
+    })
+}
+
 #[tauri::command]
 async fn get_device_resources(device_id: String) -> DeviceResources {
     let device_id_on_failure = device_id.clone();
@@ -1110,6 +1410,10 @@ async fn get_device_resources(device_id: String) -> DeviceResources {
             cpu_load_average_1m: None,
             available_memory_mb: None,
             thermal_status: None,
+            battery_temperature_celsius: None,
+            charging_source: None,
+            battery_health: None,
+            display_wake_state: None,
             status: "error",
             message: "Device resource worker stopped unexpectedly.".to_string(),
         })
@@ -1123,6 +1427,10 @@ fn get_device_resources_blocking(device_id: String) -> DeviceResources {
             cpu_load_average_1m: None,
             available_memory_mb: None,
             thermal_status: None,
+            battery_temperature_celsius: None,
+            charging_source: None,
+            battery_health: None,
+            display_wake_state: None,
             status: "error",
             message: "Invalid device identifier.".to_string(),
         };
@@ -1139,6 +1447,10 @@ fn get_device_resources_blocking(device_id: String) -> DeviceResources {
                 cpu_load_average_1m: None,
                 available_memory_mb: None,
                 thermal_status: None,
+                battery_temperature_celsius: None,
+                charging_source: None,
+                battery_health: None,
+                display_wake_state: None,
                 status: "error",
                 message: error,
             };
@@ -1151,6 +1463,10 @@ fn get_device_resources_blocking(device_id: String) -> DeviceResources {
             cpu_load_average_1m: None,
             available_memory_mb: None,
             thermal_status: None,
+            battery_temperature_celsius: None,
+            charging_source: None,
+            battery_health: None,
+            display_wake_state: None,
             status: "error",
             message: "The selected Android device is not currently authorized.".to_string(),
         };
@@ -1161,7 +1477,7 @@ fn get_device_resources_blocking(device_id: String) -> DeviceResources {
             "-s",
             device_id.trim(),
             "shell",
-            "cat /proc/loadavg 2>/dev/null; grep '^MemAvailable:' /proc/meminfo 2>/dev/null; dumpsys battery 2>/dev/null; dumpsys thermalservice 2>/dev/null | grep -i 'thermal status'; true",
+            "cat /proc/loadavg 2>/dev/null; grep '^MemAvailable:' /proc/meminfo 2>/dev/null; dumpsys battery 2>/dev/null; dumpsys thermalservice 2>/dev/null | grep -i 'thermal status'; dumpsys power 2>/dev/null | grep 'mWakefulness='; true",
         ])
         .output()
     {
@@ -1170,12 +1486,15 @@ fn get_device_resources_blocking(device_id: String) -> DeviceResources {
             DeviceResources {
                 device_id: device_id.trim().to_string(),
                 battery_percent: parse_battery(&text),
+                battery_temperature_celsius: parse_battery_temperature_celsius(&text),
+                charging_source: parse_battery_charging_source(&text).map(str::to_string),
+                battery_health: parse_battery_health(&text).map(str::to_string),
+                display_wake_state: parse_display_wake_state(&text).map(str::to_string),
                 cpu_load_average_1m: parse_cpu_load_average(&text),
                 available_memory_mb: parse_available_memory_mb(&text),
                 thermal_status: parse_thermal_status(&text).map(str::to_string),
                 status: "available",
-                message: "On-demand Android resource snapshot; unavailable metrics remain unknown."
-                    .to_string(),
+                message: "Android device snapshot; unavailable metrics remain unknown.".to_string(),
             }
         }
 
@@ -1187,6 +1506,10 @@ fn get_device_resources_blocking(device_id: String) -> DeviceResources {
                 cpu_load_average_1m: None,
                 available_memory_mb: None,
                 thermal_status: None,
+                battery_temperature_celsius: None,
+                charging_source: None,
+                battery_health: None,
+                display_wake_state: None,
                 status: "error",
                 message: if stderr.trim().is_empty() {
                     "ADB could not read device resources.".to_string()
@@ -1202,15 +1525,21 @@ fn get_device_resources_blocking(device_id: String) -> DeviceResources {
             cpu_load_average_1m: None,
             available_memory_mb: None,
             thermal_status: None,
+            battery_temperature_celsius: None,
+            charging_source: None,
+            battery_health: None,
+            display_wake_state: None,
             status: "error",
             message: format!("ADB is unavailable: {error}"),
         },
     }
 }
 
+#[cfg(not(target_os = "android"))]
 #[tauri::command]
 async fn execute_distributed_task(
     app: tauri::AppHandle,
+    database: tauri::State<'_, AppDatabase>,
     registry: tauri::State<'_, ComputeTaskRegistry>,
     task_id: String,
     device_ids: Vec<String>,
@@ -1218,12 +1547,32 @@ async fn execute_distributed_task(
     operation: String,
 ) -> Result<DistributedTaskResult, String> {
     let operation = DistributedOperation::parse(&operation)?;
+    let task_id = task_id.trim().to_string();
+    let database = database.inner().clone();
+    let task = database
+        .task(&task_id)?
+        .ok_or_else(|| "Task is not registered.".to_string())?;
+    if task.mode != "distributed"
+        || task.operation != operation.as_str()
+        || task.input != limit
+        || task.device_ids != normalize_device_ids(device_ids.clone())?
+    {
+        return Err("Distributed task details do not match its saved history.".to_string());
+    }
     let task_cancellation = registry.cancellation(&task_id, operation)?;
     let task_id_for_worker = task_id.clone();
     let app_for_worker = app.clone();
+    let database_for_worker = database.clone();
     let execution = tauri::async_runtime::spawn_blocking(move || {
-        let report_progress = |stage: &str, message: &str| {
-            emit_task_progress(&app_for_worker, &task_id_for_worker, stage, message)
+        let report_progress = |percent: u8, stage: &str, message: &str| {
+            emit_task_progress(
+                &app_for_worker,
+                &database_for_worker,
+                &task_id_for_worker,
+                percent,
+                stage,
+                message,
+            )
         };
         execute_distributed_task_blocking(
             device_ids,
@@ -1241,31 +1590,99 @@ async fn execute_distributed_task(
     cleanup?;
     match result {
         Ok(result) => {
-            emit_task_progress(&app, &task_id, "completed", "Distributed task completed.")?;
+            let mut task = database
+                .task(&task_id)?
+                .ok_or_else(|| "Task disappeared from history.".to_string())?;
+            task.status = if result.result_valid {
+                "completed".to_string()
+            } else {
+                "failed".to_string()
+            };
+            task.progress_percent = if result.result_valid { 100 } else { 95 };
+            task.progress_stage = Some(if result.result_valid {
+                "completed".to_string()
+            } else {
+                "validation_failed".to_string()
+            });
+            task.result = Some(result.combined_result.to_string());
+            task.error = (!result.result_valid).then(|| {
+                "Worker results did not match the controller's validation result.".to_string()
+            });
+            task.updated_at_ms = unix_time_ms();
+            database.update_task(&task)?;
+            emit_task_state(
+                &app,
+                &task,
+                if result.result_valid {
+                    "Distributed task completed."
+                } else {
+                    "Distributed result validation failed."
+                },
+            )?;
             Ok(result)
         }
         Err(error) => {
-            let (stage, message) = if error == "Distributed task cancelled by user." {
-                ("cancelled", "Distributed task cancelled.")
+            let cancelled = error == "Task cancelled by user.";
+            let mut task = database
+                .task(&task_id)?
+                .ok_or_else(|| "Task disappeared from history.".to_string())?;
+            task.status = if cancelled {
+                "cancelled".to_string()
             } else {
-                ("failed", "Distributed task failed.")
+                "failed".to_string()
             };
-            emit_task_progress(&app, &task_id, stage, message)?;
+            task.progress_stage = Some(if cancelled {
+                "cancelled".to_string()
+            } else {
+                "failed".to_string()
+            });
+            task.error = if cancelled { None } else { Some(error.clone()) };
+            task.updated_at_ms = unix_time_ms();
+            database.update_task(&task)?;
+            emit_task_state(
+                &app,
+                &task,
+                if cancelled {
+                    "Distributed task cancelled."
+                } else {
+                    "Distributed task failed."
+                },
+            )?;
             Err(error)
         }
     }
 }
 
+#[cfg(not(target_os = "android"))]
 #[tauri::command]
 fn prepare_distributed_task(
     registry: tauri::State<'_, ComputeTaskRegistry>,
+    database: tauri::State<'_, AppDatabase>,
     task_id: String,
     operation: String,
 ) -> Result<(), String> {
     let operation = DistributedOperation::parse(&operation)?;
-    registry.register(&task_id, operation).map(|_| ())
+    let task_id = task_id.trim().to_string();
+    let database = database.inner();
+    let task = database
+        .task(&task_id)?
+        .ok_or_else(|| "Task is not registered.".to_string())?;
+    if task.mode != "distributed" || task.operation != operation.as_str() {
+        return Err("Only a matching distributed task can be prepared.".to_string());
+    }
+    registry.register(&task_id, operation)?;
+    let mut task = task;
+    task.status = "running".to_string();
+    task.progress_stage = Some("checking_devices".to_string());
+    task.updated_at_ms = unix_time_ms();
+    if let Err(error) = database.update_task(&task) {
+        let _ = registry.finish(&task_id);
+        return Err(error);
+    }
+    Ok(())
 }
 
+#[cfg(not(target_os = "android"))]
 #[tauri::command]
 fn cancel_distributed_task(
     registry: tauri::State<'_, ComputeTaskRegistry>,
@@ -1276,16 +1693,28 @@ fn cancel_distributed_task(
 
 fn emit_task_progress(
     app: &tauri::AppHandle,
+    database: &AppDatabase,
     task_id: &str,
+    percent: u8,
     stage: &str,
+    message: &str,
+) -> Result<(), String> {
+    let task = database.update_task_progress(task_id, percent, stage, unix_time_ms())?;
+    emit_task_state(app, &task, message)
+}
+
+fn emit_task_state(
+    app: &tauri::AppHandle,
+    task: &TaskSnapshot,
     message: &str,
 ) -> Result<(), String> {
     app.emit(
         "distributed-task-progress",
         DistributedTaskProgress {
-            task_id: task_id.to_string(),
-            stage: stage.to_string(),
+            task_id: task.task_id.clone(),
+            stage: task.progress_stage.clone().unwrap_or_default(),
             message: message.to_string(),
+            percent: task.progress_percent,
         },
     )
     .map_err(|_| "Could not report distributed task progress.".to_string())
@@ -1299,11 +1728,11 @@ fn execute_distributed_task_blocking<F>(
     mut report_progress: F,
 ) -> Result<DistributedTaskResult, String>
 where
-    F: FnMut(&str, &str) -> Result<(), String>,
+    F: FnMut(u8, &str, &str) -> Result<(), String>,
 {
     let total_started = Instant::now();
     if cancellation.load(Ordering::Relaxed) {
-        return Err("Distributed task cancelled by user.".to_string());
+        return Err("Task cancelled by user.".to_string());
     }
     if !(100..=100_000).contains(&limit) {
         return Err("Distributed workload limit must be between 100 and 100000.".to_string());
@@ -1315,13 +1744,14 @@ where
     };
 
     report_progress(
+        0,
         "checking_devices",
         "Checking worker authorization and compatibility.",
     )?;
     let connected_devices = adb_connected_devices()?;
     for device_id in &device_ids {
         if cancellation.load(Ordering::Relaxed) {
-            return Err("Distributed task cancelled by user.".to_string());
+            return Err("Task cancelled by user.".to_string());
         }
         if !connected_devices
             .iter()
@@ -1337,10 +1767,16 @@ where
             ));
         }
     }
+    report_progress(
+        5,
+        "checking_devices",
+        "All selected workers are authorized and compatible.",
+    )?;
 
     let benchmark_end = limit.min(5_000);
     let benchmark_items = benchmark_end - start + 1;
     report_progress(
+        10,
         "benchmarking",
         "Measuring controller and worker throughput.",
     )?;
@@ -1370,6 +1806,12 @@ where
         ));
     }
     report_progress(
+        20,
+        "benchmarking",
+        "Worker throughput measurements are complete.",
+    )?;
+    report_progress(
+        25,
         "partitioning",
         "Assigning non-overlapping ranges using measured throughput.",
     )?;
@@ -1394,17 +1836,32 @@ where
     let cancellation_flag = cancellation.as_ref();
 
     report_progress(
+        30,
         "running",
         "Computing assigned ranges across the selected devices.",
     )?;
     let (controller_run, worker_runs) = thread::scope(|scope| {
-        let controller = scope.spawn(|| {
+        let total_items = limit - start + 1;
+        let (progress_sender, progress_receiver) = std::sync::mpsc::channel::<u64>();
+        let controller_progress_sender = progress_sender.clone();
+        let controller = scope.spawn(move || {
             let started = Instant::now();
-            let result = distributed_range_with_cancellation(
+            let mut last_completed = 0;
+            let result = distributed_range_with_progress(
                 operation,
                 controller_range[0],
                 controller_range[1],
                 cancellation_flag,
+                |completed| {
+                    let delta = completed - last_completed;
+                    last_completed = completed;
+                    if delta > 0 {
+                        controller_progress_sender
+                            .send(delta)
+                            .map_err(|_| "Task progress receiver stopped.".to_string())?;
+                    }
+                    Ok(())
+                },
             );
             (result, started.elapsed().as_millis() as u64)
         });
@@ -1412,18 +1869,45 @@ where
             .iter()
             .zip(android_ranges)
             .map(|(device_id, range)| {
+                let progress_sender = progress_sender.clone();
+                let range_items = range[1] - range[0] + 1;
                 scope.spawn(move || {
-                    run_android_operation_range_with_cancellation(
+                    let result = run_android_operation_range_with_cancellation(
                         device_id,
                         operation,
                         range[0],
                         range[1],
                         Duration::from_secs(30),
                         Some(cancellation_flag),
-                    )
+                    );
+                    if result.is_ok() {
+                        let _ = progress_sender.send(range_items);
+                    }
+                    result
                 })
             })
             .collect();
+        drop(progress_sender);
+
+        let mut completed_items = 0_u64;
+        let mut last_percent = 30_u8;
+        let mut progress_error = None;
+        while let Ok(completed) = progress_receiver.recv() {
+            completed_items = completed_items.saturating_add(completed).min(total_items);
+            let percent =
+                30 + (u16::from(progress_percent(completed_items, total_items)) * 60 / 100) as u8;
+            if percent > last_percent && progress_error.is_none() {
+                if let Err(error) = report_progress(
+                    percent,
+                    "running",
+                    &format!("Computed {completed_items} of {total_items} assigned values."),
+                ) {
+                    cancellation.store(true, Ordering::Relaxed);
+                    progress_error = Some(error);
+                }
+                last_percent = percent;
+            }
+        }
 
         let controller_run = controller
             .join()
@@ -1437,6 +1921,9 @@ where
             })
             .collect::<Result<Vec<_>, String>>()?;
 
+        if let Some(error) = progress_error {
+            return Err(error);
+        }
         Ok::<_, String>((controller_run, worker_runs))
     })?;
 
@@ -1467,6 +1954,7 @@ where
         .checked_add(android_result)
         .ok_or_else(|| "Combined task result overflowed.".to_string())?;
     report_progress(
+        95,
         "validating",
         "Validating the combined result against a local reference.",
     )?;
@@ -1560,51 +2048,440 @@ fn get_device_details_blocking(device_id: String) -> Result<DeviceDetails, Strin
     })
 }
 
+#[cfg(not(target_os = "android"))]
 #[tauri::command]
 fn register_worker(
-    registry: tauri::State<'_, WorkerRegistry>,
+    database: tauri::State<'_, AppDatabase>,
     registration: WorkerRegistration,
 ) -> Result<WorkerSnapshot, String> {
-    registry.register(registration)
+    let worker = create_worker_snapshot(registration)?;
+    database.register_worker(&worker)
 }
 
+#[cfg(not(target_os = "android"))]
 #[tauri::command]
 fn heartbeat_worker(
-    registry: tauri::State<'_, WorkerRegistry>,
+    database: tauri::State<'_, AppDatabase>,
     worker_id: String,
 ) -> Result<WorkerSnapshot, String> {
-    registry.heartbeat(worker_id.trim())
+    database.heartbeat_worker(worker_id.trim(), unix_time_ms())
 }
 
+#[cfg(not(target_os = "android"))]
 #[tauri::command]
-fn list_workers(registry: tauri::State<'_, WorkerRegistry>) -> Result<Vec<WorkerSnapshot>, String> {
-    registry.list()
+fn list_workers(database: tauri::State<'_, AppDatabase>) -> Result<Vec<WorkerSnapshot>, String> {
+    database.list_workers()
 }
 
+#[cfg(not(target_os = "android"))]
 #[tauri::command]
 fn submit_task(
-    registry: tauri::State<'_, TaskRegistry>,
+    database: tauri::State<'_, AppDatabase>,
     submission: TaskSubmission,
 ) -> Result<TaskSnapshot, String> {
-    registry.submit(submission)
+    let task = create_task_snapshot(submission)?;
+    database.insert_task(&task)?;
+    Ok(task)
 }
 
+#[cfg(not(target_os = "android"))]
 #[tauri::command]
-fn execute_task(
-    registry: tauri::State<'_, TaskRegistry>,
+async fn execute_task(
+    app: tauri::AppHandle,
+    database: tauri::State<'_, AppDatabase>,
+    runtime: tauri::State<'_, TaskRuntime>,
     task_id: String,
 ) -> Result<TaskSnapshot, String> {
-    registry.execute(task_id.trim())
+    let task_id = task_id.trim().to_string();
+    let database = database.inner().clone();
+    let task = database
+        .task(&task_id)?
+        .ok_or_else(|| "Task is not registered.".to_string())?;
+    if task.mode != "local" || task.status != "queued" {
+        return Err("Only queued local tasks can be executed here.".to_string());
+    }
+
+    let cancellation = runtime.begin(&task_id)?;
+    let mut running_task = task.clone();
+    running_task.status = "running".to_string();
+    running_task.progress_stage = Some("computing".to_string());
+    running_task.updated_at_ms = unix_time_ms();
+    if let Err(error) = database.update_task(&running_task) {
+        let _ = runtime.finish(&task_id);
+        return Err(error);
+    }
+    if let Err(error) = emit_task_state(&app, &running_task, "Local task started.") {
+        running_task.status = "failed".to_string();
+        running_task.progress_stage = Some("failed".to_string());
+        running_task.error = Some(error.clone());
+        running_task.updated_at_ms = unix_time_ms();
+        database.update_task(&running_task)?;
+        runtime.finish(&task_id)?;
+        return Err(error);
+    }
+
+    let app_for_worker = app.clone();
+    let database_for_worker = database.clone();
+    let task_for_worker = running_task.clone();
+    let execution = tauri::async_runtime::spawn_blocking(move || {
+        compute_local_task(&task_for_worker, &cancellation, |percent| {
+            emit_task_progress(
+                &app_for_worker,
+                &database_for_worker,
+                &task_for_worker.task_id,
+                percent,
+                "computing",
+                "Computing on the controller.",
+            )
+        })
+    })
+    .await
+    .map_err(|_| "Local compute worker stopped unexpectedly.".to_string());
+    let cleanup = runtime.finish(&task_id);
+    let result = execution.and_then(|result| result);
+    cleanup?;
+
+    let mut completed_task = database
+        .task(&task_id)?
+        .ok_or_else(|| "Task disappeared from history.".to_string())?;
+    match result {
+        Ok(value) => {
+            completed_task.status = "completed".to_string();
+            completed_task.progress_percent = 100;
+            completed_task.progress_stage = Some("completed".to_string());
+            completed_task.result = Some(value);
+            completed_task.error = None;
+        }
+        Err(error) if error == "Task cancelled by user." => {
+            completed_task.status = "cancelled".to_string();
+            completed_task.progress_stage = Some("cancelled".to_string());
+            completed_task.result = None;
+            completed_task.error = None;
+        }
+        Err(error) => {
+            completed_task.status = "failed".to_string();
+            completed_task.progress_stage = Some("failed".to_string());
+            completed_task.result = None;
+            completed_task.error = Some(error);
+        }
+    }
+    completed_task.updated_at_ms = unix_time_ms();
+    database.update_task(&completed_task)?;
+    let message = match completed_task.status.as_str() {
+        "completed" => "Local task completed.",
+        "cancelled" => "Local task cancelled.",
+        _ => "Local task failed.",
+    };
+    emit_task_state(&app, &completed_task, message)?;
+    Ok(completed_task)
 }
 
+#[cfg(not(target_os = "android"))]
 #[tauri::command]
-fn list_tasks(registry: tauri::State<'_, TaskRegistry>) -> Result<Vec<TaskSnapshot>, String> {
-    registry.list()
+fn cancel_local_task(
+    runtime: tauri::State<'_, TaskRuntime>,
+    task_id: String,
+) -> Result<(), String> {
+    runtime.cancel(task_id.trim())
+}
+
+#[cfg(not(target_os = "android"))]
+#[tauri::command]
+fn retry_task(
+    database: tauri::State<'_, AppDatabase>,
+    task_id: String,
+) -> Result<TaskSnapshot, String> {
+    database.retry_task(task_id.trim(), next_task_id(), unix_time_ms())
+}
+
+#[cfg(not(target_os = "android"))]
+#[tauri::command]
+fn finalize_task_failure(
+    app: tauri::AppHandle,
+    database: tauri::State<'_, AppDatabase>,
+    task_id: String,
+    error: String,
+) -> Result<TaskSnapshot, String> {
+    let task_id = task_id.trim();
+    let mut task = database
+        .task(task_id)?
+        .ok_or_else(|| "Task is not registered.".to_string())?;
+    if matches!(task.status.as_str(), "completed" | "failed" | "cancelled") {
+        return Ok(task);
+    }
+
+    let cancelled = error.contains("cancelled by user");
+    task.status = if cancelled {
+        "cancelled".to_string()
+    } else {
+        "failed".to_string()
+    };
+    task.progress_stage = Some(if cancelled {
+        "cancelled".to_string()
+    } else {
+        "failed".to_string()
+    });
+    task.error = if cancelled { None } else { Some(error) };
+    task.updated_at_ms = unix_time_ms();
+    database.update_task(&task)?;
+    emit_task_state(
+        &app,
+        &task,
+        if cancelled {
+            "Task cancelled."
+        } else {
+            "Task failed."
+        },
+    )?;
+    Ok(task)
+}
+
+#[cfg(not(target_os = "android"))]
+#[tauri::command]
+fn list_tasks(database: tauri::State<'_, AppDatabase>) -> Result<Vec<TaskSnapshot>, String> {
+    database.list_tasks()
 }
 
 #[tauri::command]
 fn is_android_runtime() -> bool {
     cfg!(target_os = "android")
+}
+
+#[tauri::command]
+async fn get_companion_install_status(device_id: String) -> Result<CompanionInstallStatus, String> {
+    #[cfg(target_os = "android")]
+    {
+        let _ = device_id;
+        Err("Check companion installation from the desktop controller.".to_string())
+    }
+
+    #[cfg(not(target_os = "android"))]
+    {
+        let device_id = device_id.trim().to_string();
+        tauri::async_runtime::spawn_blocking(move || companion_install_status_blocking(&device_id))
+            .await
+            .map_err(|_| "Companion status check stopped unexpectedly.".to_string())?
+    }
+}
+
+#[tauri::command]
+async fn inspect_companion_apk(apk_path: String) -> Result<CompanionApkInfo, String> {
+    #[cfg(target_os = "android")]
+    {
+        let _ = apk_path;
+        Err("Inspect companion APKs from the desktop controller.".to_string())
+    }
+
+    #[cfg(not(target_os = "android"))]
+    {
+        tauri::async_runtime::spawn_blocking(move || {
+            inspect_companion_apk_blocking(Path::new(&apk_path))
+        })
+        .await
+        .map_err(|_| "Companion APK inspection stopped unexpectedly.".to_string())?
+    }
+}
+
+#[tauri::command]
+async fn install_companion_apk(
+    device_id: String,
+    apk_path: String,
+    expected_sha256: String,
+    launch_after_install: bool,
+) -> Result<CompanionInstallResult, String> {
+    #[cfg(target_os = "android")]
+    {
+        let _ = (device_id, apk_path, expected_sha256, launch_after_install);
+        Err("Install the companion from the desktop controller.".to_string())
+    }
+
+    #[cfg(not(target_os = "android"))]
+    {
+        let device_id = device_id.trim().to_string();
+        tauri::async_runtime::spawn_blocking(move || {
+            install_companion_apk_blocking(
+                &device_id,
+                Path::new(&apk_path),
+                &expected_sha256,
+                launch_after_install,
+            )
+        })
+        .await
+        .map_err(|_| "Companion installation stopped unexpectedly.".to_string())?
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+fn companion_install_status_blocking(device_id: &str) -> Result<CompanionInstallStatus, String> {
+    validate_device_id(device_id)?;
+    ensure_authorized_adb_device(device_id)?;
+    let output = Command::new("adb")
+        .args([
+            "-s",
+            device_id,
+            "shell",
+            "pm",
+            "path",
+            ATSYNC_ANDROID_PACKAGE,
+        ])
+        .output()
+        .map_err(|error| format!("Could not check the companion on this phone: {error}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "Could not check companion installation: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
+    }
+    let installed = String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .any(|line| line.trim().starts_with("package:"));
+    Ok(CompanionInstallStatus { installed })
+}
+
+#[cfg(not(target_os = "android"))]
+fn inspect_companion_apk_blocking(apk_path: &Path) -> Result<CompanionApkInfo, String> {
+    let metadata = std::fs::metadata(apk_path)
+        .map_err(|error| format!("Could not read the selected APK: {error}"))?;
+    if !metadata.is_file() {
+        return Err("Select an APK file, not a folder.".to_string());
+    }
+    if metadata.len() == 0 || metadata.len() > MAX_COMPANION_APK_BYTES {
+        return Err("The APK must be between 1 byte and 512 MB.".to_string());
+    }
+    if !apk_path
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("apk"))
+    {
+        return Err("Select a file with the .apk extension.".to_string());
+    }
+
+    let canonical_path = apk_path
+        .canonicalize()
+        .map_err(|error| format!("Could not resolve the selected APK path: {error}"))?;
+    let axml = rusty_axml::parse_from_apk(&canonical_path)
+        .map_err(|error| format!("The selected APK manifest could not be read: {error}"))?;
+    let manifest = axml.root().borrow();
+    if manifest.element_type() != "manifest" {
+        return Err("The selected APK does not have a valid Android manifest.".to_string());
+    }
+    let package_id = manifest
+        .get_attr("package")
+        .ok_or_else(|| "The selected APK does not declare a package identifier.".to_string())?
+        .to_string();
+    if package_id != ATSYNC_ANDROID_PACKAGE {
+        return Err(format!(
+            "This APK is for {package_id}, not ATSYNC Companion ({ATSYNC_ANDROID_PACKAGE})."
+        ));
+    }
+    let version_code = manifest.get_attr("android:versionCode").map(str::to_string);
+    let version_name = manifest.get_attr("android:versionName").map(str::to_string);
+    drop(manifest);
+
+    let mut file = File::open(&canonical_path)
+        .map_err(|error| format!("Could not open the selected APK: {error}"))?;
+    let mut digest = Sha256::new();
+    let mut buffer = [0; 64 * 1024];
+    loop {
+        let bytes_read = file
+            .read(&mut buffer)
+            .map_err(|error| format!("Could not read the selected APK: {error}"))?;
+        if bytes_read == 0 {
+            break;
+        }
+        digest.update(&buffer[..bytes_read]);
+    }
+    let sha256 = format!("{:x}", digest.finalize());
+    let file_name = canonical_path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| "The selected APK filename is not valid Unicode.".to_string())?
+        .to_string();
+
+    Ok(CompanionApkInfo {
+        package_id,
+        version_code,
+        version_name,
+        file_name,
+        sha256,
+    })
+}
+
+#[cfg(not(target_os = "android"))]
+fn install_companion_apk_blocking(
+    device_id: &str,
+    apk_path: &Path,
+    expected_sha256: &str,
+    launch_after_install: bool,
+) -> Result<CompanionInstallResult, String> {
+    validate_device_id(device_id)?;
+    ensure_authorized_adb_device(device_id)?;
+    let apk_info = inspect_companion_apk_blocking(apk_path)?;
+    if !apk_info.sha256.eq_ignore_ascii_case(expected_sha256) {
+        return Err(
+            "The selected APK changed after confirmation. Review it and try again.".to_string(),
+        );
+    }
+
+    let apk_path = apk_path
+        .canonicalize()
+        .map_err(|error| format!("Could not resolve the selected APK path: {error}"))?;
+    let output = Command::new("adb")
+        .args(["-s", device_id, "install", "-r"])
+        .arg(&apk_path)
+        .output()
+        .map_err(|error| format!("Could not start the Android app installer: {error}"))?;
+    if !output.status.success() {
+        let details = String::from_utf8_lossy(&output.stderr);
+        let details = if details.trim().is_empty() {
+            String::from_utf8_lossy(&output.stdout)
+        } else {
+            details
+        };
+        return Err(format!(
+            "Android rejected the install/update. The existing app was not removed. {}",
+            details.trim()
+        ));
+    }
+
+    let launch_error = if launch_after_install {
+        let output = Command::new("adb")
+            .args([
+                "-s",
+                device_id,
+                "shell",
+                "am",
+                "start",
+                "-a",
+                "android.intent.action.MAIN",
+                "-c",
+                "android.intent.category.LAUNCHER",
+                "-p",
+                ATSYNC_ANDROID_PACKAGE,
+            ])
+            .output();
+        match output {
+            Ok(output) if output.status.success() => None,
+            Ok(output) => {
+                let details = String::from_utf8_lossy(&output.stderr);
+                Some(format!(
+                    "Installed, but Android could not open the companion: {}",
+                    details.trim()
+                ))
+            }
+            Err(error) => Some(format!(
+                "Installed, but could not start the Android launcher: {error}"
+            )),
+        }
+    } else {
+        None
+    };
+
+    Ok(CompanionInstallResult {
+        package_id: ATSYNC_ANDROID_PACKAGE.to_string(),
+        launched: launch_after_install && launch_error.is_none(),
+        launch_error,
+    })
 }
 
 #[tauri::command]
@@ -1624,7 +2501,7 @@ fn begin_companion_pairing(
         validate_device_id(&device_id)?;
         ensure_authorized_adb_device(&device_id)?;
 
-        if let Some(previous_device_id) = service.stop()? {
+        if let Some(previous_device_id) = service.stop_for_pairing()? {
             set_adb_reverse(&previous_device_id, false)?;
         }
 
@@ -1667,6 +2544,207 @@ fn revoke_companion_pairing(
         }
         Ok(())
     }
+}
+
+#[cfg(not(target_os = "android"))]
+#[tauri::command]
+fn list_wifi_monitor_interfaces() -> Result<Vec<wifi_monitor::PrivateInterface>, String> {
+    wifi_monitor::WifiMonitorService::list_private_interfaces()
+}
+
+#[cfg(not(target_os = "android"))]
+#[tauri::command]
+async fn start_wifi_monitor(
+    service: tauri::State<'_, wifi_monitor::WifiMonitorService>,
+    database: tauri::State<'_, AppDatabase>,
+    interface_ip: String,
+    device_ids: Vec<String>,
+) -> Result<wifi_monitor::WifiMonitorOffer, String> {
+    let service = service.inner().clone();
+    let database = database.inner().clone();
+    let interface_ip = interface_ip.trim().to_string();
+    tauri::async_runtime::spawn_blocking(move || {
+        let selected_ids = device_ids
+            .into_iter()
+            .map(|device_id| device_id.trim().to_string())
+            .collect::<Vec<_>>();
+        if selected_ids.is_empty() || selected_ids.len() > 8 {
+            return Err("Select between one and eight Android devices to share.".to_string());
+        }
+        let unique_ids = selected_ids.iter().collect::<HashSet<_>>();
+        if unique_ids.len() != selected_ids.len() {
+            return Err("A device can only be selected once.".to_string());
+        }
+        for device_id in &selected_ids {
+            validate_device_id(device_id)?;
+        }
+        let connected_devices = adb_connected_devices()?;
+        let selected_devices = selected_ids
+            .iter()
+            .map(|device_id| {
+                connected_devices
+                    .iter()
+                    .find(|device| device.id == *device_id && device.authorized)
+                    .cloned()
+                    .ok_or_else(|| "Select only connected, authorized Android devices.".to_string())
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let snapshot_devices = selected_devices.clone();
+        let snapshot_database = database.clone();
+        let snapshot_provider: wifi_monitor::SnapshotProvider = Arc::new(move || {
+            let connected_devices = adb_connected_devices()?;
+            let devices = snapshot_devices
+                .iter()
+                .map(|selected_device| {
+                    let current_device = connected_devices
+                        .iter()
+                        .find(|device| device.id == selected_device.id);
+                    let connected = current_device.is_some_and(|device| device.authorized);
+                    let resources = if connected {
+                        get_device_resources_blocking(selected_device.id.clone())
+                    } else {
+                        DeviceResources {
+                            device_id: selected_device.id.clone(),
+                            battery_percent: None,
+                            battery_temperature_celsius: None,
+                            charging_source: None,
+                            battery_health: None,
+                            display_wake_state: None,
+                            cpu_load_average_1m: None,
+                            available_memory_mb: None,
+                            thermal_status: None,
+                            status: "error",
+                            message: "Selected device is disconnected or unauthorized.".to_string(),
+                        }
+                    };
+                    wifi_monitor::MonitorDeviceSnapshot {
+                        device_id: selected_device.id.clone(),
+                        model: current_device
+                            .and_then(|device| device.model.clone())
+                            .or_else(|| selected_device.model.clone()),
+                        battery_percent: resources.battery_percent,
+                        battery_temperature_celsius: resources.battery_temperature_celsius,
+                        cpu_load_average_1m: resources.cpu_load_average_1m,
+                        available_memory_mb: resources.available_memory_mb,
+                        thermal_status: resources.thermal_status,
+                        battery_health: resources.battery_health,
+                        charging_source: resources.charging_source,
+                        connection_state: current_device
+                            .map(|device| device.connection_state.clone())
+                            .unwrap_or_else(|| "offline".to_string()),
+                        status: resources.status.to_string(),
+                    }
+                })
+                .collect();
+            let tasks = snapshot_database
+                .list_recent_tasks(50)?
+                .into_iter()
+                .map(|task| wifi_monitor::MonitorTaskSnapshot {
+                    task_id: task.task_id,
+                    operation: task.operation,
+                    status: task.status,
+                    progress_percent: task.progress_percent,
+                    progress_stage: task.progress_stage,
+                    updated_at_ms: task.updated_at_ms,
+                })
+                .collect();
+            Ok(wifi_monitor::WifiMonitorSnapshot {
+                protocol_version: "2.0",
+                generated_at_ms: unix_time_ms(),
+                devices,
+                tasks,
+            })
+        });
+        service.start(&interface_ip, selected_ids, snapshot_provider)
+    })
+    .await
+    .map_err(|_| "Wi-Fi monitor startup stopped unexpectedly.".to_string())?
+}
+
+#[cfg(not(target_os = "android"))]
+#[tauri::command]
+async fn get_wifi_monitor_state(
+    service: tauri::State<'_, wifi_monitor::WifiMonitorService>,
+) -> Result<Option<wifi_monitor::WifiMonitorOffer>, String> {
+    let service = service.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || service.current())
+        .await
+        .map_err(|_| "Wi-Fi monitor state worker stopped unexpectedly.".to_string())?
+}
+
+#[cfg(not(target_os = "android"))]
+#[tauri::command]
+fn refresh_wifi_monitor_pairing_code(
+    service: tauri::State<'_, wifi_monitor::WifiMonitorService>,
+) -> Result<wifi_monitor::WifiMonitorOffer, String> {
+    service.rotate_pairing_code()
+}
+
+#[cfg(not(target_os = "android"))]
+#[tauri::command]
+async fn stop_wifi_monitor(
+    service: tauri::State<'_, wifi_monitor::WifiMonitorService>,
+) -> Result<(), String> {
+    let service = service.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || service.stop())
+        .await
+        .map_err(|_| "Wi-Fi monitor shutdown stopped unexpectedly.".to_string())?
+}
+
+#[cfg(not(target_os = "android"))]
+#[tauri::command]
+async fn start_screen_session(
+    manager: tauri::State<'_, screen_control::ScreenSessionManager>,
+    device_id: String,
+) -> Result<screen_control::ScreenSessionSnapshot, String> {
+    let manager = manager.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || manager.start(&device_id))
+        .await
+        .map_err(|_| "Screen-session startup stopped unexpectedly.".to_string())?
+}
+
+#[cfg(not(target_os = "android"))]
+#[tauri::command]
+fn get_screen_session(
+    manager: tauri::State<'_, screen_control::ScreenSessionManager>,
+) -> Result<Option<screen_control::ScreenSessionSnapshot>, String> {
+    manager.current()
+}
+
+#[cfg(not(target_os = "android"))]
+#[tauri::command]
+async fn stop_screen_session(
+    manager: tauri::State<'_, screen_control::ScreenSessionManager>,
+) -> Result<screen_control::ScreenSessionSnapshot, String> {
+    let manager = manager.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || manager.stop())
+        .await
+        .map_err(|_| "Screen-session shutdown stopped unexpectedly.".to_string())?
+}
+
+#[tauri::command]
+fn take_companion_compute_request(
+    service: tauri::State<'_, companion::CompanionService>,
+) -> Result<Option<companion::RemoteComputeTask>, String> {
+    service.claim_compute_task()
+}
+
+#[tauri::command]
+fn update_companion_compute_task(
+    service: tauri::State<'_, companion::CompanionService>,
+    request_id: String,
+    status: String,
+    error: Option<String>,
+) -> Result<(), String> {
+    service.update_compute_task(request_id.trim(), status.trim(), error)
+}
+
+#[tauri::command]
+fn companion_compute_cancellation_requested(
+    service: tauri::State<'_, companion::CompanionService>,
+    request_id: String,
+) -> Result<bool, String> {
+    service.compute_cancellation_requested(request_id.trim())
 }
 
 #[cfg(not(target_os = "android"))]
@@ -1717,14 +2795,31 @@ fn set_adb_reverse(device_id: &str, enabled: bool) -> Result<(), String> {
     }
 }
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
+#[cfg(not(target_os = "android"))]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .manage(WorkerRegistry::default())
-        .manage(TaskRegistry::default())
-        .manage(ComputeTaskRegistry::default())
-        .manage(companion::CompanionService::default())
+        .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            let app_data_dir = app.path().app_data_dir()?;
+            std::fs::create_dir_all(&app_data_dir)?;
+            let database = AppDatabase::open(&app_data_dir.join("atsync.sqlite3"))
+                .map_err(std::io::Error::other)?;
+            if !app.manage(database) {
+                return Err(
+                    std::io::Error::other("ATSYNC database state was already managed.").into(),
+                );
+            }
+            app.manage(TaskRuntime::default());
+            app.manage(ComputeTaskRegistry::default());
+            app.manage(companion::CompanionService::default());
+            app.manage(file_transfer::TransferManager::default());
+            app.manage(screen_control::ScreenSessionManager::default());
+            app.manage(terminal::TerminalManager::default());
+            app.manage(throttling_lab::ThrottlingLabManager::default());
+            app.manage(wifi_monitor::WifiMonitorService::default());
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             get_controller_status,
             get_device_resources,
@@ -1737,25 +2832,72 @@ pub fn run() {
             list_workers,
             submit_task,
             execute_task,
+            cancel_local_task,
+            retry_task,
+            finalize_task_failure,
             list_tasks,
             is_android_runtime,
+            get_companion_install_status,
+            inspect_companion_apk,
+            install_companion_apk,
             begin_companion_pairing,
             get_companion_pairing_state,
-            revoke_companion_pairing
+            revoke_companion_pairing,
+            list_wifi_monitor_interfaces,
+            start_wifi_monitor,
+            get_wifi_monitor_state,
+            refresh_wifi_monitor_pairing_code,
+            stop_wifi_monitor,
+            take_companion_compute_request,
+            update_companion_compute_task,
+            companion_compute_cancellation_requested,
+            start_screen_session,
+            get_screen_session,
+            stop_screen_session,
+            file_transfer::list_remote_files,
+            file_transfer::preview_file_transfer,
+            file_transfer::start_file_transfer,
+            file_transfer::get_file_transfer,
+            file_transfer::cancel_file_transfer,
+            terminal::start_terminal_command,
+            terminal::get_terminal_command,
+            terminal::cancel_terminal_command,
+            throttling_lab::get_throttling_lab_info,
+            throttling_lab::start_throttle_test,
+            throttling_lab::get_throttle_test,
+            throttling_lab::cancel_throttle_test
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
 
+#[cfg(target_os = "android")]
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
+        .invoke_handler(tauri::generate_handler![
+            is_android_runtime,
+            wifi_monitor_client::probe_wifi_monitor,
+            wifi_monitor_client::pair_wifi_monitor,
+            wifi_monitor_client::fetch_wifi_monitor_snapshot,
+            wifi_monitor_client::revoke_wifi_monitor
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Android companion");
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
-        AndroidDevice, ComputeTaskRegistry, DistributedOperation, TaskRegistry, TaskSubmission,
-        WorkerRegistration, WorkerRegistry, fibonacci, infer_bootloader_lock,
-        parse_android_worker_capabilities, parse_battery, parse_devices, prime_count,
-        prime_count_range_with_cancellation, schedule_ranges, sum_squares,
-        sum_squares_range_with_cancellation, supports_any_distributed_operation,
-        supports_distributed_operation, url_encode_search,
+        AndroidDevice, ComputeTaskRegistry, DistributedOperation, TaskSubmission,
+        WorkerRegistration, compute_local_task, create_task_snapshot, create_worker_snapshot,
+        fibonacci, infer_bootloader_lock, parse_android_worker_capabilities, parse_battery,
+        parse_battery_charging_source, parse_battery_health, parse_battery_temperature_celsius,
+        parse_devices, parse_display_wake_state, prime_count, prime_count_range_with_cancellation,
+        schedule_ranges, sum_squares, sum_squares_range_with_cancellation,
+        supports_any_distributed_operation, supports_distributed_operation, url_encode_search,
     };
 
     #[test]
@@ -1780,7 +2922,7 @@ mod tests {
         let cancellation = std::sync::atomic::AtomicBool::new(true);
         assert_eq!(
             prime_count_range_with_cancellation(2, 100, &cancellation),
-            Err("Distributed task cancelled by user.".to_string())
+            Err("Task cancelled by user.".to_string())
         );
     }
 
@@ -1813,6 +2955,11 @@ mod tests {
         assert!(
             registry
                 .register("task-identifier-123", DistributedOperation::PrimeCount)
+                .is_err()
+        );
+        assert!(
+            registry
+                .register("another-task-identifier", DistributedOperation::PrimeCount)
                 .is_err()
         );
         assert!(
@@ -1851,6 +2998,8 @@ mod tests {
                 compute_supported: false,
                 compute_message: "Compatibility check pending.".to_string(),
                 capabilities: None,
+                first_seen_ms: None,
+                last_seen_ms: None,
             }]
         );
     }
@@ -1902,48 +3051,65 @@ mod tests {
 
     #[test]
     fn registers_supported_worker() {
-        let registry = WorkerRegistry::default();
-        let worker = registry
-            .register(WorkerRegistration {
-                worker_id: "worker-1".to_string(),
-                device_id: "ABC123".to_string(),
-                protocol_version: "1.0".to_string(),
-            })
-            .expect("worker should register");
+        let worker = create_worker_snapshot(WorkerRegistration {
+            worker_id: "worker-1".to_string(),
+            device_id: "ABC123".to_string(),
+            protocol_version: "1.0".to_string(),
+        })
+        .expect("worker should register");
 
         assert_eq!(worker.worker_id, "worker-1");
         assert_eq!(worker.status, "online");
-        assert_eq!(registry.list().expect("workers should list").len(), 1);
     }
 
     #[test]
     fn rejects_unsupported_protocol() {
-        let registry = WorkerRegistry::default();
-        let error = registry
-            .register(WorkerRegistration {
-                worker_id: "worker-1".to_string(),
-                device_id: "ABC123".to_string(),
-                protocol_version: "0.9".to_string(),
-            })
-            .expect_err("unsupported protocol should fail");
+        let error = create_worker_snapshot(WorkerRegistration {
+            worker_id: "worker-1".to_string(),
+            device_id: "ABC123".to_string(),
+            protocol_version: "0.9".to_string(),
+        })
+        .expect_err("unsupported protocol should fail");
 
         assert_eq!(error, "unsupported worker protocol version");
     }
 
     #[test]
-    fn heartbeats_only_registered_worker() {
-        let registry = WorkerRegistry::default();
-        let error = registry
-            .heartbeat("missing-worker")
-            .expect_err("unknown worker should fail");
-
-        assert_eq!(error, "worker is not registered");
+    fn worker_registration_requires_identifiers() {
+        for (worker_id, device_id) in [("", "ABC123"), ("worker-1", "  ")] {
+            assert!(
+                create_worker_snapshot(WorkerRegistration {
+                    worker_id: worker_id.to_string(),
+                    device_id: device_id.to_string(),
+                    protocol_version: "1.0".to_string(),
+                })
+                .is_err()
+            );
+        }
     }
 
     #[test]
     fn parses_battery_level() {
         let output = "Current Battery Service state:\n  AC powered: false\n  level: 73\n";
         assert_eq!(parse_battery(output), Some(73));
+    }
+
+    #[test]
+    fn parses_screenless_monitoring_fields_without_inventing_values() {
+        let battery = "  AC powered: false\n  USB powered: true\n  Wireless powered: false\n  level: 73\n  temperature: 370\n  health: 2\n";
+        assert_eq!(parse_battery_temperature_celsius(battery), Some(37.0));
+        assert_eq!(parse_battery_charging_source(battery), Some("USB"));
+        assert_eq!(parse_battery_health(battery), Some("Good"));
+        assert_eq!(
+            parse_display_wake_state("mWakefulness=Asleep\n"),
+            Some("Asleep")
+        );
+        assert_eq!(
+            parse_battery_temperature_celsius("temperature: unknown\n"),
+            None
+        );
+        assert_eq!(parse_battery_charging_source("level: 55\n"), None);
+        assert_eq!(parse_display_wake_state("Power state unavailable\n"), None);
     }
 
     #[test]
@@ -1979,51 +3145,73 @@ mod tests {
     }
 
     #[test]
-    fn submits_and_executes_fibonacci_task() {
-        let registry = TaskRegistry::default();
-        let task = registry
-            .submit(TaskSubmission {
-                operation: "fibonacci".to_string(),
-                input: 10,
-            })
-            .expect("task should submit");
+    fn creates_and_computes_fibonacci_task() {
+        let task = create_task_snapshot(TaskSubmission {
+            operation: "fibonacci".to_string(),
+            input: 10,
+            mode: "local".to_string(),
+            device_ids: Vec::new(),
+        })
+        .expect("task should submit");
         assert_eq!(task.status, "queued");
-
-        let completed = registry
-            .execute(&task.task_id)
-            .expect("task should execute");
-        assert_eq!(completed.status, "completed");
-        assert_eq!(completed.result, Some("55".to_string()));
+        let cancellation = std::sync::atomic::AtomicBool::new(false);
+        assert_eq!(
+            compute_local_task(&task, &cancellation, |_| Ok(())),
+            Ok("55".to_string())
+        );
     }
 
     #[test]
-    fn submits_and_executes_sum_squares_task() {
-        let registry = TaskRegistry::default();
-        let task = registry
-            .submit(TaskSubmission {
-                operation: "sum-squares".to_string(),
-                input: 5,
-            })
-            .expect("sum-squares task should submit");
-
-        let completed = registry
-            .execute(&task.task_id)
-            .expect("sum-squares task should execute");
-        assert_eq!(completed.status, "completed");
-        assert_eq!(completed.result, Some("55".to_string()));
+    fn creates_and_computes_sum_squares_task() {
+        let task = create_task_snapshot(TaskSubmission {
+            operation: "sum-squares".to_string(),
+            input: 5,
+            mode: "local".to_string(),
+            device_ids: Vec::new(),
+        })
+        .expect("sum-squares task should submit");
+        let cancellation = std::sync::atomic::AtomicBool::new(false);
+        assert_eq!(
+            compute_local_task(&task, &cancellation, |_| Ok(())),
+            Ok("55".to_string())
+        );
     }
 
     #[test]
     fn rejects_unsupported_task() {
-        let registry = TaskRegistry::default();
-        let error = registry
-            .submit(TaskSubmission {
-                operation: "shell".to_string(),
-                input: 1,
-            })
-            .expect_err("shell tasks must be rejected");
+        let error = create_task_snapshot(TaskSubmission {
+            operation: "shell".to_string(),
+            input: 1,
+            mode: "local".to_string(),
+            device_ids: Vec::new(),
+        })
+        .expect_err("shell tasks must be rejected");
 
         assert_eq!(error, "unsupported task operation");
+    }
+
+    #[test]
+    fn local_task_cancellation_stops_compute_and_reports_monotonic_progress() {
+        let task = create_task_snapshot(TaskSubmission {
+            operation: "sum-squares".to_string(),
+            input: 100_000,
+            mode: "local".to_string(),
+            device_ids: Vec::new(),
+        })
+        .expect("bounded local task should be accepted");
+        let cancellation = std::sync::atomic::AtomicBool::new(false);
+        let mut progress = Vec::new();
+        let result = compute_local_task(&task, &cancellation, |percent| {
+            progress.push(percent);
+            if percent > 0 {
+                cancellation.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+            Ok(())
+        });
+
+        assert_eq!(result, Err("Task cancelled by user.".to_string()));
+        assert!(progress.iter().any(|percent| *percent > 0));
+        assert!(progress.windows(2).all(|pair| pair[0] <= pair[1]));
     }
 
     #[test]
@@ -2153,8 +3341,12 @@ mod tests {
             "the authorized device should report at least one resource metric"
         );
         println!(
-            "Android resources: battery={:?}% load_1m={:?} available_memory_mb={:?} thermal={:?}",
+            "Android resources: battery={:?}% battery_temp_c={:?} charge_source={:?} battery_health={:?} wake_state={:?} load_1m={:?} available_memory_mb={:?} thermal={:?}",
             resources.battery_percent,
+            resources.battery_temperature_celsius,
+            resources.charging_source,
+            resources.battery_health,
+            resources.display_wake_state,
             resources.cpu_load_average_1m,
             resources.available_memory_mb,
             resources.thermal_status
@@ -2165,8 +3357,10 @@ mod tests {
             10_000,
             DistributedOperation::PrimeCount,
             std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            |stage, _| {
-                progress_stages.push(stage.to_string());
+            |_, stage, _| {
+                if progress_stages.last().map(String::as_str) != Some(stage) {
+                    progress_stages.push(stage.to_string());
+                }
                 Ok(())
             },
         )
@@ -2208,7 +3402,7 @@ mod tests {
             100,
             DistributedOperation::SumSquares,
             std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            |_, _| Ok(()),
+            |_, _, _| Ok(()),
         )
         .expect("sum-squares should execute on the compatible Android worker");
         assert_eq!(sum_squares_result.operation, "sum-squares");

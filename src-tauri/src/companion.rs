@@ -23,7 +23,7 @@ const SESSION_LIFETIME: Duration = Duration::from_secs(8 * 60 * 60);
 #[cfg(not(target_os = "android"))]
 const MAX_PAIRING_ATTEMPTS: u8 = 5;
 #[cfg(not(target_os = "android"))]
-const MAX_REQUEST_BODY_BYTES: u64 = 128;
+const MAX_REQUEST_BODY_BYTES: u64 = 256;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub(crate) struct PairingOffer {
@@ -37,6 +37,27 @@ pub(crate) struct PairingSnapshot {
     pub(crate) paired: bool,
     pub(crate) waiting_for_companion: bool,
     pub(crate) device_id: Option<String>,
+}
+
+#[cfg(not(target_os = "android"))]
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RemoteComputeSubmission {
+    pub(crate) operation: String,
+    pub(crate) limit: u64,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub(crate) struct RemoteComputeTask {
+    pub(crate) request_id: String,
+    pub(crate) operation: String,
+    pub(crate) limit: u64,
+    pub(crate) device_id: String,
+    pub(crate) status: String,
+    pub(crate) cancel_requested: bool,
+    pub(crate) error: Option<String>,
+    #[serde(skip)]
+    claimed: bool,
 }
 
 #[cfg(not(target_os = "android"))]
@@ -67,6 +88,7 @@ struct PairingState {
     code: Option<PairingCode>,
     active_token: Option<(String, Instant)>,
     device_id: Option<String>,
+    remote_compute_task: Option<RemoteComputeTask>,
     #[cfg(not(target_os = "android"))]
     failed_attempts: u8,
 }
@@ -78,11 +100,160 @@ struct PairingStore {
 
 impl PairingStore {
     #[cfg(not(target_os = "android"))]
+    fn submit_compute(
+        &self,
+        token: &str,
+        submission: RemoteComputeSubmission,
+        request_id: String,
+    ) -> Result<RemoteComputeTask, String> {
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| "Companion pairing state is unavailable.".to_string())?;
+        if !Self::authenticate_locked(&mut state, token) {
+            return Err("Companion session is not authorized.".to_string());
+        }
+        if !matches!(submission.operation.as_str(), "prime-count" | "sum-squares")
+            || !(100..=100_000).contains(&submission.limit)
+        {
+            return Err(
+                "Choose a supported operation and a limit from 100 to 100,000.".to_string(),
+            );
+        }
+        if state
+            .remote_compute_task
+            .as_ref()
+            .is_some_and(|task| matches!(task.status.as_str(), "queued" | "running"))
+        {
+            return Err("A companion compute task is already active.".to_string());
+        }
+        let device_id = state
+            .device_id
+            .clone()
+            .ok_or_else(|| "Pair a phone before starting a compute task.".to_string())?;
+        let task = RemoteComputeTask {
+            request_id,
+            operation: submission.operation,
+            limit: submission.limit,
+            device_id,
+            status: "queued".to_string(),
+            cancel_requested: false,
+            error: None,
+            claimed: false,
+        };
+        state.remote_compute_task = Some(task.clone());
+        Ok(task)
+    }
+
+    #[cfg(not(target_os = "android"))]
+    fn compute_task(&self, token: &str) -> Result<Option<RemoteComputeTask>, String> {
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| "Companion pairing state is unavailable.".to_string())?;
+        if !Self::authenticate_locked(&mut state, token) {
+            return Err("Companion session is not authorized.".to_string());
+        }
+        Ok(state.remote_compute_task.clone())
+    }
+
+    fn claim_compute_task(&self) -> Result<Option<RemoteComputeTask>, String> {
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| "Companion pairing state is unavailable.".to_string())?;
+        let Some(task) = state.remote_compute_task.as_mut() else {
+            return Ok(None);
+        };
+        if task.status != "queued" || task.claimed {
+            return Ok(None);
+        }
+        task.claimed = true;
+        Ok(Some(task.clone()))
+    }
+
+    fn update_compute_task(
+        &self,
+        request_id: &str,
+        status: &str,
+        error: Option<String>,
+    ) -> Result<(), String> {
+        if !matches!(status, "running" | "completed" | "cancelled" | "failed") {
+            return Err("Invalid companion compute task status.".to_string());
+        }
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| "Companion pairing state is unavailable.".to_string())?;
+        let task = state
+            .remote_compute_task
+            .as_mut()
+            .filter(|task| task.request_id == request_id)
+            .ok_or_else(|| "Companion compute task was not found.".to_string())?;
+        let transition_allowed = match task.status.as_str() {
+            "queued" => matches!(status, "running" | "cancelled" | "failed"),
+            "running" => matches!(status, "completed" | "cancelled" | "failed"),
+            _ => false,
+        };
+        if !transition_allowed {
+            return Err("Companion compute task status cannot transition.".to_string());
+        }
+        task.status = status.to_string();
+        task.error = error;
+        Ok(())
+    }
+
+    #[cfg(not(target_os = "android"))]
+    fn cancel_compute_task(
+        &self,
+        token: &str,
+        request_id: &str,
+    ) -> Result<RemoteComputeTask, String> {
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| "Companion pairing state is unavailable.".to_string())?;
+        if !Self::authenticate_locked(&mut state, token) {
+            return Err("Companion session is not authorized.".to_string());
+        }
+        let task = state
+            .remote_compute_task
+            .as_mut()
+            .filter(|task| task.request_id == request_id)
+            .ok_or_else(|| "Companion compute task was not found.".to_string())?;
+        if matches!(task.status.as_str(), "queued" | "running") {
+            task.cancel_requested = true;
+        }
+        Ok(task.clone())
+    }
+
+    fn compute_cancellation_requested(&self, request_id: &str) -> Result<bool, String> {
+        let state = self
+            .state
+            .lock()
+            .map_err(|_| "Companion pairing state is unavailable.".to_string())?;
+        Ok(state
+            .remote_compute_task
+            .as_ref()
+            .filter(|task| task.request_id == request_id)
+            .is_some_and(|task| task.cancel_requested))
+    }
+
+    #[cfg(not(target_os = "android"))]
     fn begin(&self, device_id: String, code: String) -> Result<(), String> {
         let mut state = self
             .state
             .lock()
             .map_err(|_| "Companion pairing state is unavailable.".to_string())?;
+        if state
+            .remote_compute_task
+            .as_ref()
+            .is_some_and(|task| matches!(task.status.as_str(), "queued" | "running"))
+        {
+            return Err(
+                "Stop the active companion compute task before pairing another device.".to_string(),
+            );
+        }
         state.code = Some(PairingCode {
             value: code,
             expires_at: Instant::now() + PAIRING_CODE_LIFETIME,
@@ -90,6 +261,7 @@ impl PairingStore {
         state.active_token = None;
         state.device_id = Some(device_id);
         state.failed_attempts = 0;
+        state.remote_compute_task = None;
         Ok(())
     }
 
@@ -126,14 +298,25 @@ impl PairingStore {
             .state
             .lock()
             .map_err(|_| "Companion pairing state is unavailable.".to_string())?;
-        let Some((active_token, expires_at)) = state.active_token.as_ref() else {
-            return Ok(false);
-        };
-        if *expires_at <= Instant::now() {
+        Ok(Self::authenticate_locked(&mut state, token))
+    }
+
+    #[cfg(not(target_os = "android"))]
+    fn authenticate_locked(state: &mut PairingState, token: &str) -> bool {
+        if state
+            .active_token
+            .as_ref()
+            .is_some_and(|(_, expires_at)| *expires_at <= Instant::now())
+        {
             state.active_token = None;
-            return Ok(false);
+            return false;
         }
-        Ok(constant_time_eq(active_token.as_bytes(), token.as_bytes()))
+        state
+            .active_token
+            .as_ref()
+            .is_some_and(|(active_token, _)| {
+                constant_time_eq(active_token.as_bytes(), token.as_bytes())
+            })
     }
 
     fn snapshot(&self) -> Result<PairingSnapshot, String> {
@@ -177,6 +360,13 @@ impl PairingStore {
         state.code = None;
         state.active_token = None;
         state.failed_attempts = 0;
+        if let Some(task) = state.remote_compute_task.as_mut() {
+            if task.status == "queued" {
+                task.status = "cancelled".to_string();
+            } else if task.status == "running" {
+                task.cancel_requested = true;
+            }
+        }
         Ok(())
     }
 
@@ -191,10 +381,38 @@ impl PairingStore {
             state.code = None;
         }
         state.active_token = None;
+        if let Some(task) = state.remote_compute_task.as_mut() {
+            if task.status == "queued" {
+                task.status = "cancelled".to_string();
+            } else if task.status == "running" {
+                task.cancel_requested = true;
+            }
+        }
         #[cfg(not(target_os = "android"))]
         {
             state.failed_attempts = 0;
         }
+        Ok(state.device_id.take())
+    }
+
+    #[cfg(not(target_os = "android"))]
+    fn stop_for_pairing(&self) -> Result<Option<String>, String> {
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| "Companion pairing state is unavailable.".to_string())?;
+        if state
+            .remote_compute_task
+            .as_ref()
+            .is_some_and(|task| matches!(task.status.as_str(), "queued" | "running"))
+        {
+            return Err(
+                "Stop the active companion compute task before pairing another device.".to_string(),
+            );
+        }
+        state.code = None;
+        state.active_token = None;
+        state.failed_attempts = 0;
         Ok(state.device_id.take())
     }
 }
@@ -248,9 +466,31 @@ impl CompanionService {
         self.pairing.snapshot()
     }
 
+    pub(crate) fn claim_compute_task(&self) -> Result<Option<RemoteComputeTask>, String> {
+        self.pairing.claim_compute_task()
+    }
+
+    pub(crate) fn update_compute_task(
+        &self,
+        request_id: &str,
+        status: &str,
+        error: Option<String>,
+    ) -> Result<(), String> {
+        self.pairing.update_compute_task(request_id, status, error)
+    }
+
+    pub(crate) fn compute_cancellation_requested(&self, request_id: &str) -> Result<bool, String> {
+        self.pairing.compute_cancellation_requested(request_id)
+    }
+
     #[cfg(not(target_os = "android"))]
     pub(crate) fn stop(&self) -> Result<Option<String>, String> {
         self.pairing.stop()
+    }
+
+    #[cfg(not(target_os = "android"))]
+    pub(crate) fn stop_for_pairing(&self) -> Result<Option<String>, String> {
+        self.pairing.stop_for_pairing()
     }
 
     #[cfg(not(target_os = "android"))]
@@ -415,7 +655,7 @@ fn handle_request(mut request: tiny_http::Request, pairing: &PairingStore) {
                     );
                     return;
                 }
-            }
+            };
             let controller_name = std::env::var("COMPUTERNAME")
                 .ok()
                 .filter(|name| !name.trim().is_empty())
@@ -427,6 +667,158 @@ fn handle_request(mut request: tiny_http::Request, pairing: &PairingStore) {
                 session_expires_in_seconds: SESSION_LIFETIME.as_secs(),
             };
             reply_json(request, 200, &snapshot);
+        }
+        ("POST", "/v1/compute") => {
+            let token = match authorized_token(&request, pairing) {
+                Ok(Some(token)) => token,
+                Ok(None) => {
+                    reply_json(
+                        request,
+                        401,
+                        &serde_json::json!({ "error": "Pair this companion before starting a compute task." }),
+                    );
+                    return;
+                }
+                Err(error) => {
+                    eprintln!("ATSYNC could not verify companion authorization: {error}");
+                    reply_json(
+                        request,
+                        503,
+                        &serde_json::json!({ "error": "Companion authorization is temporarily unavailable." }),
+                    );
+                    return;
+                }
+            };
+            let body = match read_body(&mut request) {
+                Ok(body) => body,
+                Err((status, message)) => {
+                    reply_json(request, status, &serde_json::json!({ "error": message }));
+                    return;
+                }
+            };
+            let submission = match serde_json::from_slice::<RemoteComputeSubmission>(&body) {
+                Ok(submission) => submission,
+                Err(_) => {
+                    reply_json(
+                        request,
+                        400,
+                        &serde_json::json!({ "error": "Submit a supported compute operation and limit." }),
+                    );
+                    return;
+                }
+            };
+            let request_id = match create_request_id() {
+                Ok(request_id) => request_id,
+                Err(error) => {
+                    eprintln!("ATSYNC could not create a companion compute request: {error}");
+                    reply_json(
+                        request,
+                        500,
+                        &serde_json::json!({ "error": "Could not create a compute request." }),
+                    );
+                    return;
+                }
+            };
+            match pairing.submit_compute(&token, submission, request_id) {
+                Ok(task) => reply_json(request, 202, &task),
+                Err(error) if error == "Companion session is not authorized." => {
+                    reply_json(request, 401, &serde_json::json!({ "error": error }))
+                }
+                Err(error) if error.contains("already active") => {
+                    reply_json(request, 409, &serde_json::json!({ "error": error }))
+                }
+                Err(error) => reply_json(request, 400, &serde_json::json!({ "error": error })),
+            }
+        }
+        ("GET", "/v1/compute") => {
+            let token = match authorized_token(&request, pairing) {
+                Ok(Some(token)) => token,
+                Ok(None) => {
+                    reply_json(
+                        request,
+                        401,
+                        &serde_json::json!({ "error": "Pair this companion before accessing compute status." }),
+                    );
+                    return;
+                }
+                Err(error) => {
+                    eprintln!("ATSYNC could not verify companion authorization: {error}");
+                    reply_json(
+                        request,
+                        503,
+                        &serde_json::json!({ "error": "Companion authorization is temporarily unavailable." }),
+                    );
+                    return;
+                }
+            };
+            match pairing.compute_task(&token) {
+                Ok(task) => reply_json(request, 200, &serde_json::json!({ "task": task })),
+                Err(error) if error == "Companion session is not authorized." => {
+                    reply_json(request, 401, &serde_json::json!({ "error": error }))
+                }
+                Err(error) => {
+                    eprintln!("ATSYNC could not read companion compute state: {error}");
+                    reply_json(
+                        request,
+                        503,
+                        &serde_json::json!({ "error": "Compute status is temporarily unavailable." }),
+                    );
+                }
+            }
+        }
+        ("POST", "/v1/compute/cancel") => {
+            let token = match authorized_token(&request, pairing) {
+                Ok(Some(token)) => token,
+                Ok(None) => {
+                    reply_json(
+                        request,
+                        401,
+                        &serde_json::json!({ "error": "Pair this companion before cancelling a compute task." }),
+                    );
+                    return;
+                }
+                Err(error) => {
+                    eprintln!("ATSYNC could not verify companion authorization: {error}");
+                    reply_json(
+                        request,
+                        503,
+                        &serde_json::json!({ "error": "Companion authorization is temporarily unavailable." }),
+                    );
+                    return;
+                }
+            };
+            let body = match read_body(&mut request) {
+                Ok(body) => body,
+                Err((status, message)) => {
+                    reply_json(request, status, &serde_json::json!({ "error": message }));
+                    return;
+                }
+            };
+            let request_id = match serde_json::from_slice::<serde_json::Value>(&body)
+                .ok()
+                .and_then(|value| {
+                    value
+                        .get("request_id")
+                        .and_then(serde_json::Value::as_str)
+                        .map(str::to_string)
+                }) {
+                Some(request_id) if !request_id.is_empty() && request_id.len() <= 64 => request_id,
+                _ => {
+                    reply_json(
+                        request,
+                        400,
+                        &serde_json::json!({ "error": "A valid compute request identifier is required." }),
+                    );
+                    return;
+                }
+            };
+            match pairing.cancel_compute_task(&token, &request_id) {
+                Ok(task) => reply_json(request, 200, &task),
+                Err(error) if error == "Companion session is not authorized." => {
+                    reply_json(request, 401, &serde_json::json!({ "error": error }))
+                }
+                Err(error) => reply_json(request, 404, &serde_json::json!({ "error": error })),
+            }
         }
         ("POST", "/v1/revoke") => {
             match authorized(&request, pairing) {
@@ -475,12 +867,30 @@ fn handle_request(mut request: tiny_http::Request, pairing: &PairingStore) {
 
 #[cfg(not(target_os = "android"))]
 fn authorized(request: &tiny_http::Request, pairing: &PairingStore) -> Result<bool, String> {
-    request
+    let token = request
         .headers()
         .iter()
         .find(|header| header.field.equiv("Authorization"))
         .and_then(|header| header.value.as_str().strip_prefix("Bearer "))
-        .map_or(Ok(false), |token| pairing.authenticate(token))
+        .map(str::to_string);
+    token.map_or(Ok(false), |token| pairing.authenticate(&token))
+}
+
+#[cfg(not(target_os = "android"))]
+fn authorized_token(
+    request: &tiny_http::Request,
+    pairing: &PairingStore,
+) -> Result<Option<String>, String> {
+    let token = request
+        .headers()
+        .iter()
+        .find(|header| header.field.equiv("Authorization"))
+        .and_then(|header| header.value.as_str().strip_prefix("Bearer "))
+        .map(str::to_string);
+    match token {
+        Some(token) if pairing.authenticate(&token)? => Ok(Some(token)),
+        _ => Ok(None),
+    }
 }
 
 #[cfg(not(target_os = "android"))]
@@ -569,6 +979,14 @@ fn create_session_token() -> Result<String, String> {
 }
 
 #[cfg(not(target_os = "android"))]
+fn create_request_id() -> Result<String, String> {
+    let mut bytes = [0; 16];
+    getrandom::fill(&mut bytes)
+        .map_err(|error| format!("Could not generate a compute request identifier: {error}"))?;
+    Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
+#[cfg(not(target_os = "android"))]
 fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
     if left.len() != right.len() {
         return false;
@@ -583,7 +1001,10 @@ fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
 
 #[cfg(all(test, not(target_os = "android")))]
 mod tests {
-    use super::{MAX_PAIRING_ATTEMPTS, PairError, PairingCode, PairingStore, spawn_http_server};
+    use super::{
+        MAX_PAIRING_ATTEMPTS, PairError, PairingCode, PairingStore, RemoteComputeSubmission,
+        spawn_http_server,
+    };
     use std::{
         io::{Read, Write},
         net::{SocketAddr, TcpStream},
@@ -653,6 +1074,98 @@ mod tests {
     }
 
     #[test]
+    fn remote_compute_accepts_only_bounded_operations_and_tracks_cancellation() {
+        let store = PairingStore::default();
+        store
+            .begin("authorized-device".to_string(), "12345678".to_string())
+            .unwrap();
+        store.pair("12345678", "session-token".to_string()).unwrap();
+
+        assert!(
+            store
+                .submit_compute(
+                    "session-token",
+                    RemoteComputeSubmission {
+                        operation: "shell".to_string(),
+                        limit: 100,
+                    },
+                    "request-1".to_string(),
+                )
+                .is_err()
+        );
+        assert!(
+            store
+                .submit_compute(
+                    "session-token",
+                    RemoteComputeSubmission {
+                        operation: "prime-count".to_string(),
+                        limit: 100_001,
+                    },
+                    "request-2".to_string(),
+                )
+                .is_err()
+        );
+
+        let queued = store
+            .submit_compute(
+                "session-token",
+                RemoteComputeSubmission {
+                    operation: "prime-count".to_string(),
+                    limit: 10_000,
+                },
+                "request-3".to_string(),
+            )
+            .unwrap();
+        assert_eq!(queued.device_id, "authorized-device");
+        assert_eq!(queued.status, "queued");
+        assert!(
+            store
+                .submit_compute(
+                    "session-token",
+                    RemoteComputeSubmission {
+                        operation: "sum-squares".to_string(),
+                        limit: 500,
+                    },
+                    "request-4".to_string(),
+                )
+                .is_err()
+        );
+        assert!(
+            store
+                .submit_compute(
+                    "revoked-or-invalid-token",
+                    RemoteComputeSubmission {
+                        operation: "sum-squares".to_string(),
+                        limit: 500,
+                    },
+                    "request-5".to_string(),
+                )
+                .is_err()
+        );
+        assert_eq!(
+            store.claim_compute_task().unwrap().unwrap().request_id,
+            "request-3"
+        );
+        assert!(store.claim_compute_task().unwrap().is_none());
+        store
+            .update_compute_task("request-3", "running", None)
+            .unwrap();
+        let cancelled = store
+            .cancel_compute_task("session-token", "request-3")
+            .unwrap();
+        assert!(cancelled.cancel_requested);
+        assert!(store.compute_cancellation_requested("request-3").unwrap());
+        store
+            .update_compute_task("request-3", "cancelled", None)
+            .unwrap();
+        assert!(
+            store
+                .update_compute_task("request-3", "completed", None)
+                .is_err()
+        );
+    }
+
+    #[test]
     fn http_pairing_authorizes_status_and_revocation() {
         let store = Arc::new(PairingStore::default());
         store
@@ -662,6 +1175,14 @@ mod tests {
 
         let unauthorized = send_request(address, "GET", "/v1/status", "", None);
         assert!(unauthorized.starts_with("HTTP/1.1 401"));
+        let unauthorized_compute = send_request(
+            address,
+            "POST",
+            "/v1/compute",
+            r#"{"operation":"prime-count","limit":1000}"#,
+            None,
+        );
+        assert!(unauthorized_compute.starts_with("HTTP/1.1 401"));
 
         let paired = send_request(address, "POST", "/v1/pair", r#"{"code":"12345678"}"#, None);
         assert!(paired.starts_with("HTTP/1.1 200"));
@@ -674,6 +1195,30 @@ mod tests {
         let status_body: serde_json::Value = serde_json::from_str(response_body(&status)).unwrap();
         assert_eq!(status_body["status"], "online");
         assert!(status_body.get("session_token").is_none());
+
+        let compute = send_request(
+            address,
+            "POST",
+            "/v1/compute",
+            r#"{"operation":"sum-squares","limit":1000}"#,
+            Some(token),
+        );
+        assert!(compute.starts_with("HTTP/1.1 202"));
+        let compute_json: serde_json::Value =
+            serde_json::from_str(response_body(&compute)).unwrap();
+        assert_eq!(compute_json["device_id"], "authorized-device");
+        assert_eq!(compute_json["status"], "queued");
+        let request_id = compute_json["request_id"].as_str().unwrap();
+        let cancel = send_request(
+            address,
+            "POST",
+            "/v1/compute/cancel",
+            &format!(r#"{{"request_id":"{request_id}"}}"#),
+            Some(token),
+        );
+        assert!(cancel.starts_with("HTTP/1.1 200"));
+        let cancel_json: serde_json::Value = serde_json::from_str(response_body(&cancel)).unwrap();
+        assert_eq!(cancel_json["cancel_requested"], true);
 
         let revoked = send_request(address, "POST", "/v1/revoke", "", Some(token));
         assert!(revoked.starts_with("HTTP/1.1 200"));

@@ -1,0 +1,72 @@
+.terminal-panel {
+  min-width: 0;
+}
+
+.terminal-controls {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) 150px minmax(260px, 2fr) auto;
+  gap: 12px;
+  align-items: end;
+  margin-bottom: 16px;
+}
+
+.terminal-controls label {
+  display: grid;
+  gap: 7px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.terminal-controls select,
+.terminal-controls input {
+  width: 100%;
+  min-height: 40px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text-primary);
+  padding: 8px 10px;
+}
+
+.terminal-output {
+  min-height: 280px;
+  max-height: 480px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #111318;
+  color: #d7dde8;
+  padding: 14px;
+  font-family: "Cascadia Mono", "SFMono-Regular", Consolas, monospace;
+  font-size: 12px;
+}
+
+.terminal-output pre {
+  margin: 12px 0 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.terminal-command-line {
+  color: #86aef5;
+  word-break: break-word;
+}
+
+.terminal-status {
+  margin: 14px 0 0;
+  color: #aab3c2;
+}
+
+.terminal-boundary {
+  margin-top: 12px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+@media (max-width: 900px) {
+  .terminal-controls {
+    grid-template-columns: 1fr;
+  }
+}

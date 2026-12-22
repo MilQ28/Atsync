@@ -1,0 +1,380 @@
+.file-transfer-page {
+  display: grid;
+  gap: 12px;
+  padding-top: 18px;
+}
+
+.file-transfer-toolbar,
+.file-browser-header,
+.file-panel-title-row,
+.file-preview-actions,
+.file-browser-actions,
+.file-progress-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.file-transfer-toolbar h2,
+.file-push-panel h3,
+.file-preview-panel h3,
+.file-progress-panel h3 {
+  margin: 4px 0 0;
+  color: #edf3f4;
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.file-device-select {
+  display: grid;
+  gap: 5px;
+  min-width: 250px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.file-device-select select {
+  width: 100%;
+  min-height: 34px;
+  padding: 0 9px;
+  border: 1px solid #343b42;
+  border-radius: 4px;
+  color: #dce4e8;
+  background: #111419;
+  font-size: 11px;
+  text-transform: none;
+}
+
+.file-device-select select:focus-visible,
+.file-action-button:focus-visible,
+.file-confirm-button:focus-visible,
+.file-drop-zone:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.file-transfer-boundary {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.file-transfer-boundary code {
+  color: #c4d1d6;
+  font-family: "Cascadia Mono", Consolas, monospace;
+}
+
+.file-transfer-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(270px, 0.9fr);
+  align-items: start;
+  gap: 12px;
+}
+
+.file-browser-panel,
+.file-push-panel,
+.file-preview-panel,
+.file-progress-panel,
+.file-transfer-empty {
+  min-width: 0;
+  border: 1px solid var(--line);
+  background: rgba(17, 20, 25, 0.96);
+}
+
+.file-browser-panel {
+  min-height: 380px;
+}
+
+.file-browser-header {
+  min-height: 74px;
+  padding: 13px 15px;
+  border-bottom: 1px solid var(--line);
+}
+
+.file-breadcrumb {
+  max-width: 470px;
+  margin: 5px 0 0;
+  overflow: hidden;
+  color: #d0d8dd;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-browser-actions {
+  flex: 0 0 auto;
+}
+
+.file-entry-list {
+  max-height: min(590px, calc(100vh - 350px));
+  overflow: auto;
+}
+
+.file-entry {
+  min-height: 53px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 12px;
+  border-bottom: 1px solid rgba(36, 40, 46, 0.75);
+}
+
+.file-entry:last-child {
+  border-bottom: 0;
+}
+
+.file-entry-icon {
+  width: 36px;
+  flex: 0 0 auto;
+  color: #77848f;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 8px;
+  letter-spacing: 0.04em;
+  text-align: center;
+}
+
+.file-entry-details {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 4px;
+}
+
+.file-entry-name {
+  overflow: hidden;
+  color: #dce4e8;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-entry-meta {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.file-action-button,
+.file-confirm-button {
+  min-height: 30px;
+  flex: 0 0 auto;
+  padding: 0 10px;
+  border: 1px solid #3a424a;
+  border-radius: 4px;
+  color: #cbd4da;
+  background: #14181d;
+  font-size: 10px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.file-action-button:hover:not(:disabled) {
+  border-color: #59656f;
+  background: #181d22;
+}
+
+.file-action-button:disabled,
+.file-confirm-button:disabled,
+.file-drop-zone:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.file-list-message {
+  padding: 27px 16px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.file-transfer-side {
+  display: grid;
+  gap: 12px;
+}
+
+.file-push-panel,
+.file-preview-panel,
+.file-progress-panel {
+  padding: 15px;
+}
+
+.file-panel-description,
+.file-panel-footnote {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.55;
+}
+
+.file-drop-zone {
+  width: 100%;
+  min-height: 112px;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 7px;
+  margin-top: 13px;
+  padding: 12px;
+  border: 1px dashed #46534e;
+  border-radius: 4px;
+  color: #dce4e8;
+  background: rgba(121, 213, 177, 0.035);
+  cursor: pointer;
+}
+
+.file-drop-zone:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: rgba(121, 213, 177, 0.075);
+}
+
+.file-drop-mark {
+  color: var(--accent);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 18px;
+}
+
+.file-drop-zone strong {
+  font-size: 11px;
+}
+
+.file-drop-zone span:last-child {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-overwrite-badge,
+.file-new-badge,
+.file-transfer-status {
+  padding: 4px 6px;
+  border: 1px solid #35443d;
+  border-radius: 3px;
+  color: var(--accent);
+  font-size: 9px;
+  font-weight: 650;
+  text-transform: uppercase;
+}
+
+.file-overwrite-badge,
+.file-transfer-status.failed,
+.file-transfer-status.cancelled {
+  border-color: #594143;
+  color: #e69b9b;
+}
+
+.file-preview-details {
+  display: grid;
+  gap: 9px;
+  margin: 15px 0 0;
+}
+
+.file-preview-details div {
+  min-width: 0;
+}
+
+.file-preview-details dt {
+  margin-bottom: 3px;
+  color: var(--muted);
+  font-size: 9px;
+  font-weight: 650;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.file-preview-details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: #dce4e8;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.file-overwrite-warning {
+  margin: 12px 0 0;
+  color: #e7b6a0;
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.file-preview-actions {
+  justify-content: flex-end;
+  margin-top: 14px;
+}
+
+.file-confirm-button {
+  border-color: #3e5f53;
+  color: var(--accent);
+  background: #142019;
+}
+
+.file-confirm-button:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: #19271f;
+}
+
+.file-progress-panel progress {
+  width: 100%;
+  height: 7px;
+  margin-top: 16px;
+  accent-color: var(--accent);
+}
+
+.file-progress-meta {
+  margin-top: 5px;
+  color: var(--muted);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 9px;
+}
+
+.file-progress-meta strong {
+  color: #dce4e8;
+}
+
+.file-transfer-path {
+  overflow: hidden;
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 9px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-cancel-button {
+  margin-top: 12px;
+}
+
+.file-transfer-error {
+  margin: 10px 0 0;
+  overflow-wrap: anywhere;
+  color: #e69b9b;
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.file-transfer-empty {
+  display: grid;
+  gap: 6px;
+  padding: 20px;
+  color: #dce4e8;
+  font-size: 12px;
+}
+
+.file-transfer-empty span {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+@media (max-width: 1050px) {
+  .file-transfer-grid {
+    grid-template-columns: minmax(0, 1.1fr) minmax(250px, 0.9fr);
+  }
+}

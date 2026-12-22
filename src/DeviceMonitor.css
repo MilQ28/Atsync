@@ -1,0 +1,228 @@
+.monitor-panel {
+  min-width: 0;
+}
+
+.monitor-toolbar {
+  display: grid;
+  grid-template-columns: minmax(200px, 1fr) 160px auto minmax(125px, auto);
+  gap: 12px;
+  align-items: end;
+  margin: 20px 0 16px;
+}
+
+.monitor-toolbar label {
+  display: grid;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.monitor-toolbar select {
+  min-height: 38px;
+  padding: 0 10px;
+  border: 1px solid #343b43;
+  border-radius: 5px;
+  color: #dce4e8;
+  background: #14181d;
+}
+
+.monitor-updated {
+  padding-bottom: 10px;
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.monitor-device-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.monitor-device-line strong {
+  color: #e2e8eb;
+  font-size: 12px;
+}
+
+.monitor-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+  margin-top: 10px;
+}
+
+.monitor-metric {
+  min-width: 0;
+  min-height: 96px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 13px;
+  border: 1px solid var(--line);
+  background: rgba(15, 18, 22, 0.86);
+}
+
+.monitor-metric span,
+.monitor-metric small {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.monitor-metric strong {
+  overflow: hidden;
+  color: #e2e8eb;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 19px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+
+.monitor-metric small {
+  line-height: 1.4;
+}
+
+.monitor-alerts {
+  margin: 12px 0;
+  padding: 12px 14px;
+  border: 1px solid rgba(217, 124, 124, 0.45);
+  background: rgba(87, 38, 38, 0.22);
+  color: #f0c4c4;
+  font-size: 12px;
+}
+
+.monitor-alerts ul {
+  display: grid;
+  gap: 5px;
+  margin: 8px 0 0;
+  padding-left: 18px;
+}
+
+.monitor-history {
+  margin-top: 22px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.throttle-lab {
+  margin-top: 22px;
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.throttle-controls {
+  display: grid;
+  grid-template-columns: minmax(150px, 220px) minmax(150px, 220px) auto;
+  gap: 12px;
+  align-items: end;
+  margin: 14px 0;
+}
+
+.throttle-controls label {
+  display: grid;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.throttle-controls select {
+  min-height: 38px;
+  padding: 0 10px;
+  border: 1px solid #343b43;
+  border-radius: 5px;
+  color: #dce4e8;
+  background: #14181d;
+}
+
+.throttle-safety-note {
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.throttle-result {
+  margin-top: 14px;
+}
+
+.throttle-result .monitor-grid {
+  margin-top: 0;
+}
+
+.throttle-progress {
+  width: 100%;
+  height: 5px;
+  accent-color: #63cfa4;
+}
+
+.monitor-history-heading {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  margin-bottom: 10px;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.monitor-history-heading h3 {
+  margin: 0;
+  color: #dce4e8;
+  font-size: 14px;
+}
+
+.monitor-history-list {
+  display: grid;
+}
+
+.monitor-history-row {
+  display: grid;
+  grid-template-columns: 90px repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  padding: 9px 0;
+  border-top: 1px solid rgba(36, 40, 46, 0.75);
+  color: #aab3bc;
+  font-size: 11px;
+}
+
+.monitor-history-row time {
+  color: #dce4e8;
+  font-family: "Cascadia Mono", Consolas, monospace;
+}
+
+.monitor-boundary {
+  margin: 16px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+@media (max-width: 950px) {
+  .monitor-toolbar {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .monitor-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .throttle-controls {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (max-width: 700px) {
+  .throttle-controls {
+    grid-template-columns: 1fr;
+  }
+
+  .monitor-history-row {
+    grid-template-columns: 75px 1fr;
+  }
+}

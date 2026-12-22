@@ -35,14 +35,26 @@ ADB remains a local trust boundary:
   and a known result for each advertised operation. It does not depend on device
   model or serial.
 - Device identifiers and optional model/product fields are returned to the UI.
-- The application does not execute arbitrary shell commands.
+- Distributed worker execution uses only the fixed, validated worker program;
+  user-entered ADB shell and fastboot commands are available only in the
+  explicit desktop Terminal view and never through the companion or network.
 - USB authorization is controlled by Android and requires user approval.
 - ADB-over-network devices can be used if ADB already lists and authorizes them;
   MTP-only and non-Android devices are outside the 1.0 support boundary.
-- On-demand Android snapshots report battery, one-minute Linux load average,
-  available memory, and thermal-service status when exposed. Missing metrics
-  remain unknown; load average is not CPU utilization, and these snapshots do
-  not currently drive task scheduling.
+- Android snapshots report battery level/temperature/health/charging source,
+  system wake state, one-minute Linux load average, available memory, and
+  thermal-service status where exposed. The Monitor view polls at a
+  user-selected 5/10/30-second interval only while open, keeps up to 20
+  in-memory readings, and raises local warnings for elevated battery
+  temperature, Android thermal severity, low battery, or low available memory.
+  Missing metrics remain unknown; wake state is not a physical-screen
+  diagnostic, load average is not CPU utilization, and telemetry does not
+  currently drive task scheduling. The Monitor also exposes an explicitly
+  confirmed, cancellable 5/10/15-second CPU loop pinned to one online core.
+  It requires safe battery/thermal/memory readings, uses Android `timeout` as
+  a remote hard bound, and stops if safety telemetry becomes unsafe or
+  unavailable. It reports measured core frequency, battery temperature, and
+  loop throughput when available; the latter is not a calibrated benchmark.
 
 ## Distributed compute slice
 
@@ -63,43 +75,70 @@ contributions and the measured local-only baseline.
 
 ## Phone companion and remote control
 
-The workspace includes an Android 1.1.0 debug companion and a limited USB
+The workspace includes an Android 1.2.0 debug companion and a limited USB
 pairing service in the desktop controller. The user explicitly starts pairing
 for an ADB-authorized phone and enters a short-lived, one-time code in the
 companion. The desktop service binds only to `127.0.0.1`; `adb reverse` maps
 the connected phone's loopback port to that service. The service provides
-read-only controller name and session status, requires a bearer token after
-pairing, and supports revocation. Codes, tokens, and pairing state are held in
-memory; codes expire after five minutes, lock after five failed attempts, and
-sessions expire after at most eight hours.
+controller status and authenticated controls for the fixed distributed
+prime-count and sum-of-squares operations (limits 100 through 100,000). A
+request is bound to the paired phone as its only Android worker; the desktop
+controller claims it and runs the existing bounded compute path. The companion
+can request cancellation and poll task status. Codes, tokens, and pairing
+state are held in memory; codes expire after five minutes, lock after five
+failed attempts, and sessions expire after at most eight hours.
 
 The USB route uses HTTP over ADB reverse, not end-to-end TLS. The APK is a
 debug build and is not a signed production release. The current workspace
 pairing flow requires the current desktop build; existing 1.0.0 installers do
 not include it. Pairing, status refresh, and revocation have been tested
-through the Android UI on one connected phone. The desktop pairing panel and
-other Android models have not been independently hardware-tested.
+through the Android UI on one connected phone. The new remote compute-control
+flow and desktop pairing panel have not been independently hardware-tested;
+other Android models have not been verified.
 
-- Companion installation and launch are user-initiated; ATSYNC does not
-  silently install or launch it.
-- The current companion does not control tasks, provide a terminal, execute
-  arbitrary commands, capture the screen, or send remote input.
-- Remote desktop access requires an obvious active-session indicator and
-  explicit OS permissions. It must not be hidden or start automatically.
+- The desktop Companion view can inspect a user-selected APK, require the
+  expected Android package ID, display its SHA-256, and install/update it to
+  the selected ADB-authorized phone after explicit confirmation. The install
+  uses Android replace semantics and never uninstalls first to work around
+  signing or downgrade rejection; launching is attempted after install.
+  Disconnect/eject only ends the USB connection. APK removal is not automated
+  and must remain a separate visible action.
+- The companion can start and cancel only the two fixed, bounded compute
+  operations above. It does not provide a terminal, execute arbitrary
+  commands, capture the screen, or send remote input.
+- The desktop workspace Screen view starts one user-selected, ADB-authorized
+  phone in a separate scrcpy window. Rust owns the scrcpy child process and
+  stops it on request or application shutdown; remote input remains available
+  only in that visible session. This is separate from the companion API.
+- The desktop-only Terminal view sends ADB shell or fastboot commands to one
+  selected device. It captures output, reports exit status, and can cancel an
+  active process. Destructive fastboot commands require explicit UI
+  confirmation and are never exposed by the companion API.
 - No unauthenticated remote shell or arbitrary command endpoint is allowed.
-  Initial remote actions should be narrowly scoped; any interactive terminal
-  must require pairing, an explicit session, visible target identity, and
-  auditable user-initiated commands.
-- Android input/screen control depends on Android's user-granted accessibility
-  and screen-capture permissions; it is not universal. Root, bootloader
-  unlocking, and firmware flashing remain separate device-specific workflows.
+  Any future remote terminal must require pairing, an explicit session,
+  visible target identity, and auditable user-initiated commands.
+- The scrcpy executable is an external dependency, is not bundled, and has
+  only been tested on one authorized Android phone. Root, bootloader unlocking,
+  and firmware flashing remain separate device-specific workflows.
+
+## Planned Wi-Fi remote monitor
+
+The proposed third-device viewer is a separate, read-only Android Companion
+client for task summaries and selected device telemetry on the local network.
+It must not widen or reuse the existing USB Companion listener: that service
+uses HTTP, binds to loopback, and also exposes fixed compute-control routes.
+A future wireless service requires explicit session enablement, a selected
+private interface, TLS with viewer-side server identity pinning, and
+independently revocable read-only sessions. Active-app and notification access
+are deferred pending Android permission and privacy design.
 
 ## Current limitations
 
 The following capabilities are not included in 1.0.0:
 
 - Persistent authenticated worker sessions and heartbeats
-- Periodic resource monitoring, CPU utilization, and telemetry-aware scheduling
+- CPU utilization and telemetry-aware scheduling; Monitor-view polling exists
+  but is not a persistent background monitor
 - General-purpose task queues and workload partitioning
 - Python or native persistent worker runtime
 - Retry and recovery

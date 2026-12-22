@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.2.0
+
+### Included
+
+- Persistent device records, worker registrations, and task history in SQLite.
+- Local and distributed task progress, cooperative cancellation, and manual
+  retry history.
+- Android resource monitoring with battery, memory, load, charging, wake, and
+  thermal status where the device exposes those metrics.
+- Single-file ADB push/pull with overwrite confirmation, progress,
+  cancellation, and SHA-256 verification.
+- Optional scrcpy screen control for an authorized selected device.
+- Desktop-only ADB shell and fastboot terminal with destructive-command
+  confirmation.
+- Wi-Fi monitor pairing with short-lived codes, hashed session tokens, local
+  network restrictions, temporary TLS identity, and rate limiting.
+- Fixed-operation companion compute controls for supported prime-count and
+  sum-of-squares workloads.
+
+### Verification and limitations
+
+- Frontend production build, Rust formatting, tests, check, and Clippy pass on
+  Windows.
+- Android-device, scrcpy-window, installer-installation, and multi-device
+  verification require connected hardware and are not claimed here.
+- Windows installers remain unsigned and the Android companion remains a
+  debug-signed APK.
+
 ## 1.1.0 Beta
 
 ### Included
