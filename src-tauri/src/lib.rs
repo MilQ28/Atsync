@@ -1691,6 +1691,7 @@ fn cancel_distributed_task(
     registry.cancel(task_id.trim())
 }
 
+#[cfg(not(target_os = "android"))]
 fn emit_task_progress(
     app: &tauri::AppHandle,
     database: &AppDatabase,
